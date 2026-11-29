@@ -12,6 +12,8 @@ _USAGE = """AgentCut v{ver} — Browser-rendered video engine (FFmpeg for encodi
 Usage:
   agentcut render <spec.json> <out.mp4> [--palette NAME] [--format vertical|landscape|square]
                                         [--motion calm|normal|energetic] [--scale N] [--keep-frames]
+                                        [--workers 1..4] [--capture-format png|jpeg] [--jpeg-quality N]
+                                        [--pipe] [--use-scene-cache] [--preset ultrafast|veryfast|fast|medium]
   agentcut frame <spec.json> <t_sec> <out.png> [--palette NAME] [--format NAME] [--scale N]
   agentcut flat-reels <spec.json> <out.mp4> [options]        (alias for render)
   agentcut flat-reels-frame <spec.json> <t_sec> <out.png>    (alias for frame)
@@ -313,8 +315,34 @@ def main(argv: list[str] | None = None) -> int:
         spec = _load(args[1])
         out_mp4 = args[2]
         scale, keep_frames, base_dir = _apply_common_flags(spec, args, 3)
-        ok, info = render_video(spec, out_mp4, base_dir=base_dir,
-                                scale=scale, keep_frames=keep_frames)
+        workers = 1
+        capture_format = "png"
+        jpeg_quality = 92
+        pipe_mode = False
+        use_scene_cache = False
+        preset = "medium"
+        i = 3
+        while i < len(args):
+            fl = args[i]
+            if fl == "--workers" and i + 1 < len(args):
+                workers = int(args[i + 1]); i += 2; continue
+            if fl == "--capture-format" and i + 1 < len(args):
+                capture_format = str(args[i + 1]); i += 2; continue
+            if fl == "--jpeg-quality" and i + 1 < len(args):
+                jpeg_quality = int(args[i + 1]); i += 2; continue
+            if fl == "--preset" and i + 1 < len(args):
+                preset = str(args[i + 1]); i += 2; continue
+            if fl == "--pipe":
+                pipe_mode = True; i += 1; continue
+            if fl == "--use-scene-cache":
+                use_scene_cache = True; i += 1; continue
+            i += 1
+        ok, info = render_video(
+            spec, out_mp4, base_dir=base_dir,
+            scale=scale, keep_frames=keep_frames,
+            workers=workers, capture_format=capture_format, jpeg_quality=jpeg_quality,
+            pipe_mode=pipe_mode, use_scene_cache=use_scene_cache, preset=preset,
+        )
         print(json.dumps(info, indent=2, default=str, ensure_ascii=False))
         return 0 if ok else 1
 
@@ -327,6 +355,196 @@ def main(argv: list[str] | None = None) -> int:
         ok, info = render_video_frame(spec, t_sec, out_png,
                                       base_dir=base_dir, scale=scale)
         print(json.dumps(info, indent=2, default=str, ensure_ascii=False))
+        return 0 if ok else 1
+
+    if cmd == "autopilot" and len(args) >= 3:
+        from .autopilot import autopilot_produce
+        raw_in = args[1]
+        script_txt = open(raw_in, encoding="utf-8").read() if os.path.isfile(raw_in) else raw_in
+        out_mp4 = args[2]
+        brand_kit = "tab_ezzay"
+        fmt = "vertical"
+        title = ""
+        voice = None
+        cap_fmt = "jpeg"
+        preset = "fast"
+        workers = 1
+        use_cache = True
+        do_otio = False
+        strict_tts = False
+        tts_provider = "auto"
+        tts_rate = "+0%"
+        audio_dir = None
+        with_soundscape = False
+        auto_heal = False
+        publish_kit = False
+        ab_hooks = False
+        include_square = False
+        language = "auto"
+        i = 3
+        while i < len(args):
+            fl = args[i]
+            if fl == "--brand-kit" and i + 1 < len(args): brand_kit = args[i + 1]; i += 2; continue
+            if fl == "--format" and i + 1 < len(args): fmt = args[i + 1]; i += 2; continue
+            if fl == "--title" and i + 1 < len(args): title = args[i + 1]; i += 2; continue
+            if fl == "--voice" and i + 1 < len(args): voice = args[i + 1]; i += 2; continue
+            if fl == "--tts-provider" and i + 1 < len(args): tts_provider = args[i + 1]; i += 2; continue
+            if fl == "--tts-rate" and i + 1 < len(args): tts_rate = args[i + 1]; i += 2; continue
+            if fl == "--audio-dir" and i + 1 < len(args): audio_dir = args[i + 1]; i += 2; continue
+            if fl == "--capture-format" and i + 1 < len(args): cap_fmt = args[i + 1]; i += 2; continue
+            if fl == "--preset" and i + 1 < len(args): preset = args[i + 1]; i += 2; continue
+            if fl == "--workers" and i + 1 < len(args): workers = int(args[i + 1]); i += 2; continue
+            if fl == "--no-cache": use_cache = False; i += 1; continue
+            if fl in ("--otio", "--export-otio"): do_otio = True; i += 1; continue
+            if fl == "--strict-tts": strict_tts = True; i += 1; continue
+            if fl == "--with-soundscape": with_soundscape = True; i += 1; continue
+            if fl == "--auto-heal": auto_heal = True; i += 1; continue
+            if fl == "--publish-kit": publish_kit = True; i += 1; continue
+            if fl == "--ab-hooks": ab_hooks = True; i += 1; continue
+            if fl == "--include-square": include_square = True; i += 1; continue
+            if fl == "--language" and i + 1 < len(args): language = args[i + 1]; i += 2; continue
+            i += 1
+        ok, info = autopilot_produce(
+            script_txt, out_mp4, title=title, brand_kit=brand_kit, format_name=fmt,
+            voice=voice, strict_tts=strict_tts, tts_provider=tts_provider, tts_rate=tts_rate, audio_dir=audio_dir,
+            with_soundscape=with_soundscape, auto_heal=auto_heal, capture_format=cap_fmt,
+            preset=preset, workers=workers, use_scene_cache=use_cache, export_otio=do_otio, publish_kit=publish_kit, ab_hooks=ab_hooks, include_square=include_square, language=language,
+        )
+        print(json.dumps(info, indent=2, default=str, ensure_ascii=False))
+        return 0 if ok else 1
+
+    if cmd == "export-otio" and len(args) >= 3:
+        from .flat_reels import compute_scene_timings
+        from .otio import export_otio_timeline
+        spec = _load(args[1])
+        out_otio = args[2]
+        base_dir = "."
+        fps_opt = None
+        i = 3
+        while i < len(args):
+            if args[i] == "--base-dir" and i + 1 < len(args): base_dir = args[i + 1]; i += 2; continue
+            if args[i] == "--fps" and i + 1 < len(args): fps_opt = int(args[i + 1]); i += 2; continue
+            i += 1
+        timings, _tot, errs = compute_scene_timings(spec, base_dir)
+        if errs:
+            print(json.dumps({"ok": False, "errors": errs}, ensure_ascii=False))
+            return 1
+        ok, info = export_otio_timeline(spec, timings, out_otio, base_dir=base_dir, fps=fps_opt)
+        print(json.dumps(info, indent=2, default=str, ensure_ascii=False))
+        return 0 if ok else 1
+
+    if cmd == "export-srt" and len(args) >= 3:
+        from .autopilot import export_spec_srt
+        from .flat_reels import compute_scene_timings
+        spec = _load(args[1])
+        out_srt = args[2]
+        base_dir = "."
+        i = 3
+        while i < len(args):
+            if args[i] == "--base-dir" and i + 1 < len(args): base_dir = args[i + 1]; i += 2; continue
+            i += 1
+        timings, _tot, errs = compute_scene_timings(spec, base_dir)
+        if errs:
+            print(json.dumps({"ok": False, "errors": errs}, ensure_ascii=False))
+            return 1
+        ok, info = export_spec_srt(spec, timings, out_srt)
+        print(json.dumps(info, indent=2, default=str, ensure_ascii=False))
+        return 0 if ok else 1
+
+    if cmd == "publish-youtube" and len(args) >= 2:
+        from .youtube_publisher import publish_video_to_youtube
+        vid = args[1]
+        brief = None
+        title = None
+        privacy = None
+        confirm = False
+        i = 2
+        while i < len(args):
+            if args[i] == "--spec" and i + 1 < len(args): brief = _load(args[i + 1]); i += 2; continue
+            if args[i] == "--title" and i + 1 < len(args): title = args[i + 1]; i += 2; continue
+            if args[i] == "--privacy" and i + 1 < len(args): privacy = args[i + 1]; i += 2; continue
+            if args[i] == "--confirm": confirm = True; i += 1; continue
+            i += 1
+        ok, info = publish_video_to_youtube(vid, brief=brief, title=title, privacy_status=privacy, confirm_publish=confirm)
+        print(json.dumps(info, indent=2, default=str, ensure_ascii=False))
+        return 0 if ok else 1
+
+    if cmd == "visual-qa" and len(args) >= 2:
+        from .visual_qc import auto_heal_spec, inspect_dom_layout
+        spec = _load(args[1])
+        base_dir = None
+        do_heal = False
+        out_spec = None
+        i = 2
+        while i < len(args):
+            if args[i] == "--base-dir" and i + 1 < len(args): base_dir = args[i + 1]; i += 2; continue
+            if args[i] == "--auto-heal": do_heal = True; i += 1; continue
+            if args[i] == "--out-spec" and i + 1 < len(args): out_spec = args[i + 1]; i += 2; continue
+            i += 1
+        report = inspect_dom_layout(spec, base_dir=base_dir)
+        if do_heal:
+            healed, heal_info = auto_heal_spec(spec, defects=report.get("defects"), base_dir=base_dir)
+            report["auto_heal"] = heal_info
+            if out_spec:
+                with open(out_spec, "w", encoding="utf-8") as fh:
+                    json.dump(healed, fh, ensure_ascii=False, indent=2)
+                report["healed_spec_path"] = out_spec
+        print(json.dumps(report, indent=2, default=str, ensure_ascii=False))
+        return 0 if report.get("ok") or do_heal else 1
+
+    if cmd == "bundle" and len(args) >= 3:
+        from .bundle import export_project_bundle, inspect_project_bundle
+        if args[1] == "--inspect":
+            ok, info = inspect_project_bundle(args[2])
+        else:
+            spec = _load(args[1])
+            out_zip = args[2]
+            base_dir = None
+            vid = srt = otio_p = None
+            i = 3
+            while i < len(args):
+                if args[i] == "--base-dir" and i + 1 < len(args): base_dir = args[i + 1]; i += 2; continue
+                if args[i] == "--video" and i + 1 < len(args): vid = args[i + 1]; i += 2; continue
+                if args[i] == "--srt" and i + 1 < len(args): srt = args[i + 1]; i += 2; continue
+                if args[i] == "--otio" and i + 1 < len(args): otio_p = args[i + 1]; i += 2; continue
+                i += 1
+            ok, info = export_project_bundle(spec, out_zip, base_dir=base_dir, video_path=vid, srt_path=srt, otio_path=otio_p)
+        print(json.dumps(info, indent=2, default=str, ensure_ascii=False))
+        return 0 if ok else 1
+
+    if cmd == "batch" and len(args) >= 3:
+        from .batch import batch_produce
+        manifest = args[1]
+        out_dir = args[2]
+        do_bundles = "--bundles" in args[3:]
+        strict_tts = "--strict-tts" in args[3:]
+        ok, report = batch_produce(
+            manifest,
+            out_dir,
+            default_options={"strict_tts": strict_tts},
+            export_bundles=do_bundles,
+        )
+        print(json.dumps(report, indent=2, default=str, ensure_ascii=False))
+        return 0 if ok else 1
+
+    if cmd == "plugins":
+        from .plugins import list_plugins, load_plugins_from_dir
+        if len(args) >= 3 and args[1] == "--load-dir":
+            ok, info = load_plugins_from_dir(args[2])
+            print(json.dumps(info, indent=2, default=str, ensure_ascii=False))
+            return 0 if ok else 1
+        print(json.dumps(list_plugins(), indent=2, default=str, ensure_ascii=False))
+        return 0
+
+    if cmd == "verify-kit":
+        if len(args) < 2:
+            print("Usage: agentcut verify-kit <kit_dir> [--require-square] [--require-speech]", file=sys.stderr)
+            return 2
+        from .bundle import verify_publish_kit
+        req_sq = "--require-square" in args[2:]
+        req_sp = "--require-speech" in args[2:]
+        ok, report = verify_publish_kit(args[1], require_square=req_sq, require_speech=req_sp)
+        print(json.dumps(report, indent=2, ensure_ascii=False))
         return 0 if ok else 1
 
     if cmd == "mcp":

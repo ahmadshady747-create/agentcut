@@ -33,6 +33,7 @@ from .brand_kits import BRAND_KITS, apply_brand_kit
 from .browser_render import (
     PLAYWRIGHT_AVAILABLE,
     audit_audio_mix,
+    concat_scene_clips,
     get_fast_scratch_dir,
     mix_audio,
     probe_audio_duration,
@@ -42,6 +43,28 @@ from .scene_patch import compute_spec_scene_manifest
 from .visual_qc import audit_html_motion_continuity
 from .captions import CAPTION_STYLES, balance_caption_chunks, render_caption_html
 from .charts import build_donut_chart_svg, build_grouped_bars_svg, build_line_chart_svg
+from .editorial_media import (
+    MAP_REGIONS,
+    EDITORIAL_LOOKS,
+    build_broll_overlay_html,
+    build_annotations_html,
+    build_scene_backdrop_html,
+    build_source_ribbon_html,
+    list_editorial_looks,
+    build_chat_evidence_html,
+    build_document_zoom_html,
+    build_evidence_board_html,
+    build_media_split_wipe_html,
+    build_pdf_highlight_zoom_html,
+    build_person_pip_html,
+    build_person_spotlight_html,
+    build_map_svg,
+    build_news_clipping_html,
+    build_social_post_html,
+    editorial_media_css,
+    editorial_media_js,
+    list_map_regions,
+)
 from .icons import (
     ICONS,
     ILLUSTRATIONS,
@@ -111,6 +134,8 @@ SCENE_TYPES = (
     "chapter", "code", "split", "checklist",
     "chart_line", "chart_donut", "chart_bars",
     "before_after", "funnel", "matrix_2x2", "terminal_demo", "chapter_toc",
+    "news_clipping", "social_post", "broll_overlay", "map_spotlight", "document_zoom",
+    "pdf_highlight_zoom", "evidence_board", "media_split_wipe", "chat_evidence", "person_spotlight",
 )
 LAYOUTS = ("body", "zoom", "flow", "cycle", "timeline", "chart",
            "layers", "cards", "scale")
@@ -325,22 +350,28 @@ def validate_reel_spec(spec: dict) -> tuple[bool, list[str]]:
 
 def compute_scene_timings(spec: dict, base_dir: str
                           ) -> tuple[list[dict], float, list[str]]:
-    """Scene boundaries from narration audio durations."""
+    """Scene boundaries from narration audio durations (j_cut-aware word sync)."""
+    applied = apply_brand_kit(spec)
+    global_j = float(applied.get("j_cut", 0.0) or 0.0)
     timings: list[dict] = []
     errors: list[str] = []
     cursor = 0.0
-    for sc in spec.get("scenes", []):
+    for idx, sc in enumerate(applied.get("scenes", [])):
         narration = os.path.join(base_dir, sc["narration"])
         dur = probe_audio_duration(narration)
         if dur is None:
             errors.append(f"scene {sc['id']}: cannot probe "
                           f"narration {sc['narration']!r}")
             return [], 0.0, errors
+        j_sec = max(0.0, min(0.35, float(sc.get("j_cut", global_j) or 0.0))) if idx > 0 else 0.0
+        audio_start = max(0.0, cursor - j_sec)
         words_path = sc.get("words")
         words_full = (os.path.join(base_dir, words_path)
                       if words_path else None)
-        words = load_words(words_full, sc["text"], cursor, cursor + dur)
+        words = load_words(words_full, sc["text"], audio_start, audio_start + dur)
         timings.append({"id": sc["id"], "start": round(cursor, 3),
+                        "audio_start": round(audio_start, 3),
+                        "j_cut": round(j_sec, 3),
                         "duration": round(dur, 3), "words": words})
         cursor += dur
     return timings, round(cursor, 3), errors
@@ -393,15 +424,16 @@ border:3px solid var(--line);opacity:.45}
 .bg-corner-tl{position:absolute;top:110px;left:28px;width:36px;height:36px;
 border-top:3px solid var(--line);border-left:3px solid var(--line);
 border-radius:8px 0 0 0;opacity:.65;pointer-events:none;z-index:2}
-.bg-corner-br{position:absolute;bottom:140px;right:28px;width:36px;height:36px;
+.bg-corner-br{position:absolute;bottom:215px;right:28px;width:36px;height:36px;
 border-bottom:3px solid var(--line);border-right:3px solid var(--line);
 border-radius:0 0 8px 0;opacity:.65;pointer-events:none;z-index:2}
-#progress{position:absolute;top:0;left:0;right:0;height:10px;
-background:var(--line);z-index:50}
+#progress{position:absolute;top:14px;left:22px;right:22px;height:8px;
+border-radius:999px;overflow:hidden;background:var(--line);z-index:50}
 #progressbar{height:100%;background:var(--accent);width:0}
-.scene{position:absolute;inset:0;padding:44px 42px 38px;display:none;
+.scene{position:absolute;inset:0;padding:44px 42px 58px;display:none;
 flex-direction:column;z-index:10}
-.scene.active{display:flex}
+.scene.active{display:flex;z-index:12}
+.scene.prev-scene{display:flex;z-index:9}
 .tagrow{display:flex;justify-content:space-between;align-items:center;
 position:relative;z-index:5}
 .tag{background:var(--accent);color:var(--paper);padding:9px 22px;
@@ -410,7 +442,8 @@ box-shadow:4px 4px 0 var(--ink)}
 .scenenum{color:var(--muted);font-size:23px;font-weight:700;
 direction:ltr;unicode-bidi:embed}
 h1.title{font-size:52px;line-height:1.3;font-weight:900;margin-top:20px;
-position:relative;z-index:5}
+position:relative;z-index:5;text-wrap:balance}
+h1.title.title-long{font-size:44px;line-height:1.26}
 .subtitle{font-size:30px;color:var(--muted);line-height:1.45;margin-top:8px;
 position:relative;z-index:5}
 .visual{flex:1;display:flex;align-items:center;justify-content:center;
@@ -425,6 +458,11 @@ justify-content:center;padding:12px}
 .icon-halo{position:absolute;width:206px;height:206px;border-radius:50%;
 background:var(--paper);border:2.5px dashed var(--line);z-index:0}
 .icon-stage svg{position:relative;z-index:2}
+.art-card.art-card-icon-only{width:auto;min-width:340px;max-width:440px;padding:30px 44px;gap:0}
+.art-card.art-card-icon-only .icon-stage{padding:18px}
+.art-card.art-card-icon-only .icon-halo{width:244px;height:244px}
+.art-card.art-card-icon-only .icon-stage svg{transform:scale(1.18)}
+.art-card.art-card-stat-only{width:auto;min-width:380px;max-width:620px;padding:34px 56px;gap:0}
 .kb-wrap{width:100%;max-height:360px;border-radius:22px;overflow:hidden;
 border:3px solid var(--ink)}
 .kb-img{width:100%;height:100%;object-fit:cover;display:block}
@@ -434,22 +472,27 @@ border:3px solid var(--ink)}
 border-radius:50%;background:var(--marker);border:3px solid var(--ink);
 box-shadow:4px 4px 0 var(--ink);display:flex;align-items:center;
 justify-content:center;font-size:42px;font-weight:900;z-index:8}
-.caption{margin-top:18px;min-height:136px;position:relative;z-index:6}
+.caption{margin-top:14px;min-height:136px;padding-bottom:18px;position:relative;z-index:6}
 .cap-chunk{display:none;font-size:42px;font-weight:700;line-height:1.5;
-text-align:center}
+text-align:center;text-wrap:balance}
 .cap-chunk.on{display:block}
-.w{opacity:.38}
+.w{opacity:.62}
 .w.done{opacity:1}
 .w.lit{opacity:1;color:var(--accent);display:inline-block;
 transform:scale(1.13);font-weight:900}
 .w[data-latin="1"]{direction:ltr;unicode-bidi:isolate;font-weight:800}
 .w[data-kw="1"].done{color:var(--accent);font-weight:900}
+.cap-style-highlighter_bar .w{display:inline-block;padding:1px 8px;
+border-radius:10px;border:2.5px solid transparent}
 .cap-style-highlighter_bar .w.lit{color:var(--ink);background:var(--marker);
-padding:1px 12px;border-radius:10px;border:2.5px solid var(--ink);
-box-shadow:3px 3px 0 var(--ink);transform:scale(1.08)}
+border-color:var(--ink);box-shadow:3px 3px 0 var(--ink);transform:scale(1.06)}
+.cap-style-karaoke_pill .w{display:inline-block;padding:2px 10px;
+border-radius:999px;border:2.5px solid transparent}
 .cap-style-karaoke_pill .w.lit{color:var(--paper);background:var(--accent);
-padding:2px 14px;border-radius:999px;border:2.5px solid var(--ink);
-transform:scale(1.09)}
+border-color:var(--ink);transform:scale(1.07)}
+.svg-spin,.svg-pulse,.svg-tick{transform-box:fill-box;transform-origin:center}
+.bigstat.bigstat-md{font-size:146px}
+.bigstat.bigstat-sm{font-size:108px}
 .cap-style-editorial_box{background:var(--card);border:3px solid var(--ink);
 border-radius:24px;padding:14px 20px;box-shadow:6px 6px 0 var(--ink)}
 /* Vector SVG charts (line, donut, grouped bars) */
@@ -702,7 +745,7 @@ align-items:center;justify-content:center;flex:none}
 .toc-row.is-active .toc-num{background:var(--accent)}
 .toc-title{font-size:29px;font-weight:900;flex:1}
 .toc-time{font-size:22px;font-weight:800;color:var(--muted);direction:ltr}
-.brand-watermark{position:absolute;bottom:14px;left:22px;font-size:19px;
+.brand-watermark{position:absolute;bottom:10px;left:22px;font-size:17px;
 font-weight:900;color:var(--muted);opacity:.65;z-index:45;pointer-events:none}
 /* Layout modifiers */
 .layout-zoom .art-card{padding:48px 32px}
@@ -710,15 +753,35 @@ font-weight:900;color:var(--muted);opacity:.65;z-index:45;pointer-events:none}
 .layout-scale .bigstat{font-size:224px}
 .layout-cards .step,.layout-cards .panel{border-radius:30px}
 /* Landscape 16:9 responsive adjustments (long-form explainers) */
-.fmt-landscape .scene{padding:28px 54px 24px}
+.fmt-landscape .scene{padding:24px 54px 42px}
+.fmt-landscape .brand-watermark{bottom:8px;left:54px;font-size:16px}
+/* English / LTR layout parity (v5.2.0 — overrides body direction:rtl) */
+body.lang-en{direction:ltr}
+.lang-en .scene{text-align:left}
+.lang-en .bar-label{text-align:left}
+.lang-en .art-card{text-align:left}
+.lang-en .timeline{padding-right:0;padding-left:42px}
+.lang-en .tl-spine{right:auto;left:18px}
+.lang-en .tl-dot{right:auto;left:-35px}
+.lang-en .tl-item{text-align:left}
+.lang-en .ba-card{text-align:left}
+.lang-en .ba-item{padding-right:0;border-right:none;padding-left:10px;border-left:4px solid var(--blue)}
+.lang-en .ba-after .ba-item{border-left-color:var(--accent)}
+.lang-en .brand-watermark{left:auto;right:22px}
+.lang-en.fmt-landscape .brand-watermark{left:auto;right:54px;bottom:8px;font-size:16px}
+
 .fmt-landscape h1.title{font-size:44px;margin-top:10px}
+.fmt-landscape h1.title.title-long{font-size:38px}
 .fmt-landscape .subtitle{font-size:24px;margin-top:4px}
 .fmt-landscape .visual{padding:14px 0 10px}
 .fmt-landscape .art-card{flex-direction:row;justify-content:center;gap:38px;
 padding:28px 40px;text-align:right}
 .fmt-landscape .icon-halo{width:168px;height:168px}
+.fmt-landscape .art-card.art-card-icon-only{min-width:280px;max-width:360px;padding:22px 34px}
+.fmt-landscape .art-card.art-card-icon-only .icon-halo{width:198px;height:198px}
+.fmt-landscape .art-card.art-card-stat-only{min-width:320px;max-width:520px;padding:26px 46px}
 .fmt-landscape .bigstat{font-size:150px}
-.fmt-landscape .caption{margin-top:8px;min-height:74px;
+.fmt-landscape .caption{margin-top:8px;min-height:74px;padding-bottom:0;
 background:var(--card);border:3px solid var(--ink);border-radius:18px;
 padding:10px 24px;box-shadow:5px 5px 0 var(--ink)}
 .fmt-landscape .cap-chunk{font-size:30px;line-height:1.4}
@@ -739,9 +802,10 @@ padding:10px 24px;box-shadow:5px 5px 0 var(--ink)}
 .fmt-landscape .code-body{font-size:20px;line-height:1.5;padding:14px 20px}
 .fmt-landscape .chapter-title{font-size:58px}
 /* Square 1:1 adjustments */
-.fmt-square .scene{padding:36px 44px 30px}
+.fmt-square .scene{padding:36px 44px 48px}
 .fmt-square h1.title{font-size:48px;margin-top:14px}
-.fmt-square .caption{min-height:105px}
+.fmt-square h1.title.title-long{font-size:41px}
+.fmt-square .caption{min-height:105px;padding-bottom:12px}
 .fmt-square .cap-chunk{font-size:36px}
 """
     return (
@@ -822,27 +886,37 @@ window.setTime = function(t){
       rot.toFixed(1) + 'deg)';
   });
 
-  let sc = SCENES[SCENES.length-1];
-  for (const s of SCENES){ if (clamped < s.end){ sc = s; break; } }
-  if (CURRENT !== sc.id){
-    document.querySelectorAll('.scene').forEach(
-      el => el.classList.remove('active'));
-    document.getElementById('scene-'+sc.id).classList.add('active');
-    CURRENT = sc.id;
-  }
+  let scIdx = SCENES.length - 1;
+  for (let si = 0; si < SCENES.length; si++){ if (clamped < SCENES[si].end){ scIdx = si; break; } }
+  const sc = SCENES[scIdx];
   const root = document.getElementById('scene-'+sc.id);
   const local = Math.max(0, clamped - sc.start);
   const scDur = Math.max(0.001, sc.end - sc.start);
   const scProg = Math.min(1, local / scDur);
   const beatBoost = beatEnergy(local, sc.peaks || []);
 
-  // Scene-level deterministic transition (first 0.26s) + browser camera move.
-  // The first scene opens fully formed: frame 0 is the video cover, so it
-  // must not be an empty fade-in.
-  const isFirst = sc.start === 0;
+  // Cross-Over Overlap Transition (0.22s): keep previous scene visible underneath so t=sc.start is NEVER blank
+  const TR_DUR = 0.22;
+  document.querySelectorAll('.scene').forEach(el => {
+    el.classList.remove('active');
+    el.classList.remove('prev-scene');
+  });
+  root.classList.add('active');
+  CURRENT = sc.id;
+  if (scIdx > 0 && local < TR_DUR) {
+    const prevEl = document.getElementById('scene-' + SCENES[scIdx - 1].id);
+    if (prevEl) {
+      prevEl.classList.add('prev-scene');
+      prevEl.style.opacity = '1';
+      prevEl.style.clipPath = '';
+      prevEl.style.transform = '';
+    }
+  }
+
+  // Scene-level deterministic transition (first 0.22s; scene 0 opens full-frame immediately) + camera move.
   const tr = sc.transition || DEFAULT_TRANS;
   const cam = sc.camera_move || DEFAULT_CAM;
-  const tp = isFirst ? 1 : Math.min(1, local / 0.26);
+  const tp = (scIdx === 0) ? 1 : Math.min(1, local / TR_DUR);
   const te = easeOutCubic(tp);
   root.style.clipPath = '';
   let rootTx = 0, rootTy = 0, rootScale = 1;
@@ -856,12 +930,16 @@ window.setTime = function(t){
     rootScale *= (0.95 + 0.05 * te);
   } else if (tr === 'wipe_rtl') {
     root.style.opacity = '1';
-    const leftClip = ((1 - te) * 100).toFixed(2);
-    root.style.clipPath = 'inset(0 0 0 ' + leftClip + '%)';
+    if (tp < 1) {
+      const leftClip = ((1 - te) * 100).toFixed(2);
+      root.style.clipPath = 'inset(0 0 0 ' + leftClip + '%)';
+    }
   } else if (tr === 'iris_reveal') {
     root.style.opacity = '1';
-    const rad = (te * 115).toFixed(2);
-    root.style.clipPath = 'circle(' + rad + '% at 50% 50%)';
+    if (tp < 1) {
+      const rad = (te * 115).toFixed(2);
+      root.style.clipPath = 'circle(' + rad + '% at 50% 50%)';
+    }
   } else {
     root.style.opacity = '1';
   }
@@ -889,27 +967,30 @@ window.setTime = function(t){
       ? ('translate(' + rootTx.toFixed(2) + 'px,' + rootTy.toFixed(2) + 'px) scale(' + rootScale.toFixed(4) + ')')
       : '';
 
-  // Entrance + continuous living micro-float for .anim elements.
+  // Snappy entrance (0.24s, compact delays) + continuous living micro-float for .anim elements.
   root.querySelectorAll('.anim').forEach((el, idx) => {
-    const d = parseFloat(el.dataset.delay || '0');
-    const p = isFirst ? 1 : Math.min(1, Math.max(0, (local - d) / 0.45));
+    const rawD = parseFloat(el.dataset.delay || '0');
+    const d = Math.min(0.10, rawD <= 0.08 ? rawD : (rawD * 0.4));
+    const p = (scIdx === 0 && local < 0.01) ? 1 : Math.min(1, Math.max(0, (local - d) / 0.24));
     const e = applyPhysicsEase(p);
     el.style.opacity = p;
-    let ty = (1 - p) * 18;
-    let sx = 0.92 + 0.08 * e;
+    let ty = (1 - p) * 14;
+    let sx = 0.94 + 0.06 * e;
     let rot = 0;
     if (p >= 1) {
-      const aft = local - d - 0.45;
+      const aft = Math.max(0, local - d - 0.24);
+      const b = Math.min(1, aft / 0.30);
+      const sb = b * b * (3 - 2 * b);
       if (el.classList.contains('badge')) {
-        rot = -8 + Math.sin(aft * 2.4 * ms) * 4.0 * ms;
-        sx = 1 + 0.03 * ms * Math.sin(aft * 2.1 * ms);
+        rot = -8 + sb * Math.sin(aft * 2.4 * ms) * 4.0 * ms;
+        sx = 1 + sb * 0.03 * ms * Math.sin(aft * 2.1 * ms);
       } else if (el.classList.contains('art-card') || el.classList.contains('callout-card') || el.classList.contains('code-card')) {
-        ty = Math.sin(aft * 1.45 * ms + idx) * 3.5 * ms;
+        ty = sb * Math.sin(aft * 1.45 * ms + idx) * 3.5 * ms;
       } else if (el.classList.contains('panel') || el.classList.contains('split-visual')) {
-        ty = Math.sin(aft * 1.6 * ms + idx * 1.4) * 3.0 * ms;
+        ty = sb * Math.sin(aft * 1.6 * ms + idx * 1.4) * 3.0 * ms;
       } else if (el.classList.contains('giant') || el.classList.contains('chapter-title')) {
-        sx = 1 + 0.022 * ms * Math.sin(aft * 2.0 * ms);
-        ty = Math.sin(aft * 1.5 * ms) * 4.0 * ms;
+        sx = 1 + sb * 0.022 * ms * Math.sin(aft * 2.0 * ms);
+        ty = sb * Math.sin(aft * 1.5 * ms) * 4.0 * ms;
       }
     } else if (el.classList.contains('badge')) {
       rot = -8;
@@ -929,11 +1010,9 @@ window.setTime = function(t){
       'translateY(' + bob.toFixed(2) + 'px) scale(' + scIcon.toFixed(4) +
       ') rotate(' + tilt.toFixed(2) + 'deg)';
     svg.querySelectorAll('.svg-spin').forEach(g => {
-      g.style.transformOrigin = '32px 32px';
       g.style.transform = 'rotate(' + ((local * 28 * ms) % 360).toFixed(2) + 'deg)';
     });
     svg.querySelectorAll('.svg-pulse').forEach((g, gi) => {
-      g.style.transformOrigin = '32px 32px';
       const s = 1 + 0.065 * ms * Math.sin(local * 3.1 * ms + gi);
       g.style.transform = 'scale(' + s.toFixed(4) + ')';
     });
@@ -946,7 +1025,6 @@ window.setTime = function(t){
       g.style.transform = 'translateY(' + dy.toFixed(2) + 'px)';
     });
     svg.querySelectorAll('.svg-tick').forEach((g, gi) => {
-      g.style.transformOrigin = '32px 32px';
       const ang = Math.sin(local * 2.6 * ms + gi) * 9.0 * ms;
       g.style.transform = 'rotate(' + ang.toFixed(2) + 'deg)';
     });
@@ -999,23 +1077,34 @@ window.setTime = function(t){
     el.style.transform = 'scale(' + pulse.toFixed(4) + ')';
   });
 
-  // SVG Line chart progressive stroke-dashoffset draw + node pop-in.
+  // SVG Line chart progressive stroke-dashoffset draw + node pop-in (synced to leadRatio when present).
+  const _lineLead = parseFloat(root.dataset.leadRatio || '0') || 0;
+  const _lineProg = _lineLead > 0
+    ? (scProg <= _lineLead ? 0 : Math.min(1, (scProg - _lineLead) / Math.max(0.1, 0.90 - _lineLead)))
+    : Math.min(1, Math.max(0, (local - 0.12) / 0.95));
   root.querySelectorAll('.chart-line-path').forEach(el => {
     const len = parseFloat(el.dataset.len || '500');
-    const d = parseFloat(el.dataset.delay || '0.12');
-    const p = Math.min(1, Math.max(0, (local - d) / 0.95));
-    const e = easeOutCubic(p);
+    const e = _lineLead > 0 ? _lineProg : easeOutCubic(_lineProg);
     el.style.strokeDashoffset = ((1 - e) * len).toFixed(2);
   });
   root.querySelectorAll('.chart-area').forEach(el => {
-    const p = Math.min(1, Math.max(0, (local - 0.35) / 0.75));
+    const p = _lineLead > 0 ? _lineProg : Math.min(1, Math.max(0, (local - 0.35) / 0.75));
     el.style.opacity = (easeOutCubic(p) * 0.18).toFixed(3);
   });
-  root.querySelectorAll('.chart-dot').forEach(el => {
-    const d = parseFloat(el.dataset.delay || '0.2');
-    const p = Math.min(1, Math.max(0, (local - d) / 0.35));
-    el.style.opacity = p.toFixed(3);
-  });
+  const _lineDots = root.querySelectorAll('.chart-dot');
+  if (_lineDots.length > 0) {
+    _lineDots.forEach((el, idx) => {
+      if (_lineLead > 0 && _lineDots.length > 1) {
+        const thresh = idx / (_lineDots.length - 1);
+        const p = Math.min(1, Math.max(0, (_lineProg - thresh * 0.85 + 0.08) / 0.12));
+        el.style.opacity = p.toFixed(3);
+      } else {
+        const d = parseFloat(el.dataset.delay || '0.2');
+        const p = Math.min(1, Math.max(0, (local - d) / 0.35));
+        el.style.opacity = p.toFixed(3);
+      }
+    });
+  }
   // SVG Donut chart arc sweep.
   root.querySelectorAll('.donut-seg').forEach(el => {
     const circ = parseFloat(el.dataset.circ || '600');
@@ -1025,19 +1114,40 @@ window.setTime = function(t){
     const cur = (easeOutCubic(p) * segLen).toFixed(2);
     el.setAttribute('stroke-dasharray', cur + ' ' + circ);
   });
-  // SVG Grouped vertical bars growth from baseline.
+  // SVG Grouped vertical bars growth from baseline (synced per group to leadRatio when present).
+  const _barLead = parseFloat(root.dataset.leadRatio || '0') || 0;
+  const _barProg = _barLead > 0
+    ? (scProg <= _barLead ? 0 : Math.min(1, (scProg - _barLead) / Math.max(0.1, 0.90 - _barLead)))
+    : -1;
   root.querySelectorAll('.gbar-rect').forEach((el, idx) => {
     const baseY = parseFloat(el.dataset.basey || '240');
     const th = parseFloat(el.dataset.th || '100');
-    const d = parseFloat(el.dataset.delay || '0.15');
-    const p = Math.min(1, Math.max(0, (local - d) / 0.78));
+    let p;
+    if (_barProg >= 0 && el.dataset.gidx !== undefined) {
+      const gi = parseInt(el.dataset.gidx, 10);
+      const gc = Math.max(1, parseInt(el.dataset.gcnt || '1', 10));
+      const startP = gi / gc;
+      const span = Math.max(0.14, 0.72 / gc);
+      p = Math.min(1, Math.max(0, (_barProg - startP) / span));
+    } else {
+      const d = parseFloat(el.dataset.delay || '0.15');
+      p = Math.min(1, Math.max(0, (local - d) / 0.78));
+    }
     const h = easeOutCubic(p) * th;
     el.setAttribute('y', (baseY - h).toFixed(2));
     el.setAttribute('height', Math.max(0, h).toFixed(2));
   });
   root.querySelectorAll('.gbar-val').forEach(el => {
-    const d = parseFloat(el.dataset.delay || '0.15');
-    const p = Math.min(1, Math.max(0, (local - d - 0.25) / 0.35));
+    let p;
+    if (_barProg >= 0 && el.dataset.gidx !== undefined) {
+      const gi = parseInt(el.dataset.gidx, 10);
+      const gc = Math.max(1, parseInt(el.dataset.gcnt || '1', 10));
+      const startP = gi / gc + 0.06;
+      p = Math.min(1, Math.max(0, (_barProg - startP) / 0.14));
+    } else {
+      const d = parseFloat(el.dataset.delay || '0.15');
+      p = Math.min(1, Math.max(0, (local - d - 0.25) / 0.35));
+    }
     el.style.opacity = p.toFixed(3);
   });
 
@@ -1090,20 +1200,30 @@ window.setTime = function(t){
   }
 
   // Narration-coupled sequential highlight across steps/items/layers/cycle/panels/split/advanced templates.
+  const _leadSels = new Set(['.funnel-stage', '.layer-row', '.cycle-node', '.matrix-cell', '.split-item', '.step']);
+  const _leadRatio = parseFloat(root.dataset.leadRatio || '0') || 0;
   ['.step', '.tl-item', '.layer-row', '.cycle-node', '.panel', '.split-item', '.ba-card', '.funnel-stage', '.matrix-cell', '.toc-row'].forEach(sel => {
     const items = root.querySelectorAll(sel);
     if (items.length > 1) {
-      const activeIdx = Math.min(items.length - 1, Math.floor(scProg * items.length));
+      const effProg = (_leadSels.has(sel) && _leadRatio > 0)
+        ? (scProg <= _leadRatio ? 0 : (scProg - _leadRatio) / (1 - _leadRatio))
+        : scProg;
+      const activeIdx = Math.min(items.length - 1, Math.floor(effProg * items.length));
       items.forEach((el, i) => {
         el.classList.toggle('is-active', i === activeIdx);
       });
     }
   });
 
-  // Caption chunks & word lighting.
-  root.querySelectorAll('.cap-chunk').forEach(el => {
-    const s = parseFloat(el.dataset.s), e = parseFloat(el.dataset.e);
-    el.classList.toggle('on', clamped >= s && clamped < e);
+  __EDITORIAL_MEDIA_JS__
+
+  // Caption chunks & word lighting (gap-free & visible through scene end).
+  const chunks = Array.from(root.querySelectorAll('.cap-chunk'));
+  chunks.forEach((el, ci) => {
+    const s = parseFloat(el.dataset.s);
+    const nextS = (ci + 1 < chunks.length) ? parseFloat(chunks[ci + 1].dataset.s) : (sc.end + 0.05);
+    const on = (ci === 0 && clamped < s) ? true : (clamped >= s && clamped < nextS);
+    el.classList.toggle('on', on);
   });
   root.querySelectorAll('.w').forEach(el => {
     const s = parseFloat(el.dataset.s), e = parseFloat(el.dataset.e);
@@ -1180,7 +1300,7 @@ def _scene_intro(scene: dict, timing: dict, spec: dict,
           f"{_esc(str(scene.get('title', '')))}</h1>"
         + (f'<div class="subtitle anim" data-delay="0.12">{sub}</div>'
            if sub else "")
-        + '<div class="visual"><div class="art-card anim" data-delay="0.2">'
+        + f'<div class="visual"><div class="{"art-card art-card-icon-only anim" if (not label and not scene.get("image") and not scene.get("illustration")) else "art-card anim"}" data-delay="0.2">'
         + badge_html + visual
         + (f'<div class="art-label">{label}</div>' if label else "")
         + "</div></div>"
@@ -1224,7 +1344,7 @@ def _scene_concept(scene: dict, timing: dict, spec: dict,
           f"{_esc(str(scene.get('title', '')))}</h1>"
         + (f'<div class="subtitle anim" data-delay="0.12">{sub}</div>'
            if sub else "")
-        + '<div class="visual"><div class="art-card anim" data-delay="0.2">'
+        + f'<div class="visual"><div class="{"art-card art-card-icon-only anim" if (not label and not scene.get("image") and not scene.get("illustration")) else "art-card anim"}" data-delay="0.2">'
         + visual
         + (f'<div class="art-label">{label}</div>' if label else "")
         + "</div></div>"
@@ -1256,16 +1376,18 @@ def _scene_process(scene: dict, timing: dict, spec: dict,
 
 
 def _bigstat_html(raw_value: str) -> str:
-    m = _NUM_RE.match(raw_value.strip())
+    txt = raw_value.strip()
+    size_cls = " bigstat-sm" if len(txt) >= 6 else (" bigstat-md" if len(txt) >= 4 else "")
+    m = _NUM_RE.match(txt)
     if m:
         pre, num_str, suf = m.group(1), m.group(2), m.group(3)
         dec = len(num_str.split(".")[1]) if "." in num_str else 0
         return (
-            f'<div class="bigstat" data-target="{_attr(num_str)}" '
+            f'<div class="bigstat{size_cls}" data-target="{_attr(num_str)}" '
             f'data-dec="{dec}" data-pre="{_attr(pre)}" '
             f'data-suf="{_attr(suf)}">{_esc(raw_value)}</div>'
         )
-    return f'<div class="bigstat">{_esc(raw_value)}</div>'
+    return f'<div class="bigstat{size_cls}">{_esc(raw_value)}</div>'
 
 
 def _scene_statistic(scene: dict, timing: dict, spec: dict,
@@ -1276,16 +1398,20 @@ def _scene_statistic(scene: dict, timing: dict, spec: dict,
     bars = scene.get("bars") or []
     bar_rows: list[str] = []
     for i, bar in enumerate(bars):
+        disp = str(bar.get("display") or f'{int(round(float(bar.get("value", 0))))}%')
         bar_rows.append(
             f'<div class="bar-row anim" data-delay="{0.28 + 0.18 * i:.2f}">'
-            f'<div class="bar-label">{_esc(str(bar.get("label", "")))}</div>'
+            f'<div class="bar-label"><span>{_esc(str(bar.get("label", "")))}</span>'
+            f'<span dir="ltr">{_esc(disp)}</span></div>'
             f'<div class="bar-track"><div class="bar-fill '
             f'{_esc(str(bar.get("color", "accent")))}" '
             f'data-w="{float(bar.get("value", 0))}" '
             f'data-delay="{0.28 + 0.18 * i:.2f}"></div></div></div>')
+    title_txt = str(scene.get("title", "")).strip()
     return (
         _tagrow(spec, scene, index, total)
-        + '<div class="visual"><div class="art-card anim" data-delay="0.1">'
+        + (f'<h1 class="title anim" data-delay="0.05">{_esc(title_txt)}</h1>' if title_txt else "")
+        + f'<div class="visual"><div class="{"art-card art-card-stat-only anim" if (not label and not bar_rows) else "art-card anim"}" data-delay="0.1">'
         + _bigstat_html(raw_value)
         + (f'<div class="statlabel">{label}</div>' if label else "")
         + ('<div class="bars">' + "".join(bar_rows) + "</div>"
@@ -1324,19 +1450,18 @@ def _scene_comparison(scene: dict, timing: dict, spec: dict,
 def _scene_conclusion(scene: dict, timing: dict, spec: dict,
                       index: int, total: int) -> str:
     icon = _icon_stage(str(scene.get("icon", "check")), 165)
-    title = _esc(str(scene.get("title", "")))
+    title_txt = str(scene.get("title", "")).strip()
     takeaway = _esc(str(scene.get("body", "")))
     endline = _esc(str(scene.get("subtitle", "")))
     return (
         _tagrow(spec, scene, index, total)
-        + (f'<h1 class="title anim" data-delay="0.05">{title}</h1>'
-           if title else "")
-        + '<div class="visual"><div class="art-card anim" data-delay="0.1">'
+        + (f'<h1 class="title anim" data-delay="0.04">{_esc(title_txt)}</h1>' if title_txt else "")
+        + f'<div class="visual"><div class="{"art-card art-card-icon-only anim" if not takeaway else "art-card anim"}" data-delay="0.08">'
         + icon
         + (f'<div class="art-label">{takeaway}</div>' if takeaway else "")
         + "</div></div>"
         + _caption_chunks_html(timing, scene, spec)
-        + (f'<div class="endline anim" data-delay="0.3">{endline}</div>'
+        + (f'<div class="endline anim" data-delay="0.10">{endline}</div>'
            if endline else ""))
 
 
@@ -1370,12 +1495,19 @@ def _scene_timeline(scene: dict, timing: dict, spec: dict,
 def _scene_cycle(scene: dict, timing: dict, spec: dict,
                  index: int, total: int) -> str:
     nodes = (scene.get("nodes") or scene.get("steps") or [])[:4]
-    positions = [
-        "top:8px;left:50%;margin-left:-112px",
-        "top:50%;left:0;margin-top:-54px",
-        "bottom:8px;left:50%;margin-left:-112px",
-        "top:50%;right:0;margin-top:-54px",
-    ]
+    if len(nodes) == 3:
+        positions = [
+            "top:4px;left:50%;margin-left:-112px",
+            "bottom:12px;right:8px",
+            "bottom:12px;left:8px",
+        ]
+    else:
+        positions = [
+            "top:8px;left:50%;margin-left:-112px",
+            "top:50%;left:0;margin-top:-54px",
+            "bottom:8px;left:50%;margin-left:-112px",
+            "top:50%;right:0;margin-top:-54px",
+        ]
     node_html: list[str] = []
     for i, nd in enumerate(nodes):
         if isinstance(nd, str):
@@ -1595,7 +1727,7 @@ def _scene_chart_bars(scene: dict, timing: dict, spec: dict,
         + (f'<div class="subtitle anim" data-delay="0.12">{sub}</div>'
            if sub else "")
         + '<div class="visual"><div class="art-card anim" data-delay="0.14">'
-        + build_grouped_bars_svg(chart)
+        + build_grouped_bars_svg(chart, rtl=(str(spec.get("lang", "ar")).lower() != "en"))
         + (f'<div class="art-label">{label}</div>' if label else "")
         + "</div></div>"
         + _caption_chunks_html(timing, scene, spec))
@@ -1607,14 +1739,16 @@ def _scene_before_after(scene: dict, timing: dict, spec: dict,
                         index: int, total: int) -> str:
     before = scene.get("before") or {"title": "قبل", "items": ["الحالة الأولى"]}
     after = scene.get("after") or {"title": "بعد", "items": ["النتيجة المحسّنة"]}
-    b_items = "".join(
-        f'<div class="ba-item">{_esc(x)}</div>'
-        for x in (before.get("items") or [before.get("body", "")]) if x
-    )
-    a_items = "".join(
-        f'<div class="ba-item">{_esc(x)}</div>'
-        for x in (after.get("items") or [after.get("body", "")]) if x
-    )
+    b_list = [str(x).strip() for x in (before.get("items") or [before.get("body", "")]) if str(x).strip()]
+    a_list = [str(x).strip() for x in (after.get("items") or [after.get("body", "")]) if str(x).strip()]
+    b_title = str(before.get("title", "")).strip()
+    a_title = str(after.get("title", "")).strip()
+    if b_title and b_list and b_list[0].startswith(b_title):
+        b_title = ""
+    if a_title and a_list and a_list[0].startswith(a_title):
+        a_title = ""
+    b_items = "".join(f'<div class="ba-item">{_esc(x)}</div>' for x in b_list)
+    a_items = "".join(f'<div class="ba-item">{_esc(x)}</div>' for x in a_list)
     sub = _esc(str(scene.get("subtitle", "")))
     return (
         _tagrow(spec, scene, index, total)
@@ -1624,11 +1758,11 @@ def _scene_before_after(scene: dict, timing: dict, spec: dict,
         + '<div class="visual"><div class="ba-grid">'
         + '<div class="ba-card ba-before anim" data-delay="0.14">'
         + f'<span class="ba-badge">{_esc(before.get("badge", "قبل"))}</span>'
-        + f'<div class="ba-title">{_esc(before.get("title", ""))}</div>'
+        + (f'<div class="ba-title">{_esc(b_title)}</div>' if b_title else "")
         + b_items + "</div>"
         + '<div class="ba-card ba-after anim" data-delay="0.28">'
         + f'<span class="ba-badge">{_esc(after.get("badge", "بعد"))}</span>'
-        + f'<div class="ba-title">{_esc(after.get("title", ""))}</div>'
+        + (f'<div class="ba-title">{_esc(a_title)}</div>' if a_title else "")
         + a_items + "</div>"
         + "</div></div>"
         + _caption_chunks_html(timing, scene, spec))
@@ -1751,6 +1885,132 @@ def _scene_chapter_toc(scene: dict, timing: dict, spec: dict,
         + _caption_chunks_html(timing, scene, spec))
 
 
+
+def _scene_news_clipping(scene: dict, timing: dict, spec: dict,
+                         index: int, total: int) -> str:
+    sub = _esc(str(scene.get("subtitle", "")))
+    return (
+        _tagrow(spec, scene, index, total)
+        + f'<h1 class="title anim" data-delay="0.05">'
+          f"{_esc(str(scene.get('title', '')))}</h1>"
+        + (f'<div class="subtitle anim" data-delay="0.10">{sub}</div>' if sub else "")
+        + '<div class="visual">'
+        + build_news_clipping_html(scene)
+        + "</div>"
+        + _caption_chunks_html(timing, scene, spec))
+
+
+def _scene_social_post(scene: dict, timing: dict, spec: dict,
+                       index: int, total: int) -> str:
+    sub = _esc(str(scene.get("subtitle", "")))
+    return (
+        _tagrow(spec, scene, index, total)
+        + f'<h1 class="title anim" data-delay="0.05">'
+          f"{_esc(str(scene.get('title', '')))}</h1>"
+        + (f'<div class="subtitle anim" data-delay="0.10">{sub}</div>' if sub else "")
+        + '<div class="visual">'
+        + build_social_post_html(scene)
+        + "</div>"
+        + _caption_chunks_html(timing, scene, spec))
+
+
+def _scene_broll_overlay(scene: dict, timing: dict, spec: dict,
+                         index: int, total: int) -> str:
+    return (
+        _tagrow(spec, scene, index, total)
+        + '<div class="visual">'
+        + build_broll_overlay_html(scene)
+        + "</div>"
+        + _caption_chunks_html(timing, scene, spec))
+
+
+def _scene_map_spotlight(scene: dict, timing: dict, spec: dict,
+                         index: int, total: int) -> str:
+    sub = _esc(str(scene.get("subtitle", "")))
+    label = _esc(str(scene.get("body", "")))
+    return (
+        _tagrow(spec, scene, index, total)
+        + f'<h1 class="title anim" data-delay="0.05">'
+          f"{_esc(str(scene.get('title', '')))}</h1>"
+        + (f'<div class="subtitle anim" data-delay="0.10">{sub}</div>' if sub else "")
+        + '<div class="visual"><div class="ed-map-card anim" data-delay="0.12">'
+        + build_map_svg(scene)
+        + (f'<div class="art-label">{label}</div>' if label else "")
+        + "</div></div>"
+        + _caption_chunks_html(timing, scene, spec))
+
+
+def _scene_document_zoom(scene: dict, timing: dict, spec: dict,
+                         index: int, total: int) -> str:
+    sub = _esc(str(scene.get("subtitle", "")))
+    return (
+        _tagrow(spec, scene, index, total)
+        + f'<h1 class="title anim" data-delay="0.05">'
+          f"{_esc(str(scene.get('title', '')))}</h1>"
+        + (f'<div class="subtitle anim" data-delay="0.10">{sub}</div>' if sub else "")
+        + '<div class="visual">'
+        + build_document_zoom_html(scene)
+        + "</div>"
+        + _caption_chunks_html(timing, scene, spec))
+
+
+
+def _scene_pdf_highlight_zoom(scene: dict, timing: dict, spec: dict,
+                              index: int, total: int) -> str:
+    sub = _esc(str(scene.get("subtitle", "")))
+    return (
+        _tagrow(spec, scene, index, total)
+        + f'<h1 class="title anim" data-delay="0.05">{_esc(str(scene.get("title", "")))}</h1>'
+        + (f'<div class="subtitle anim" data-delay="0.10">{sub}</div>' if sub else "")
+        + '<div class="visual">' + build_pdf_highlight_zoom_html(scene) + "</div>"
+        + _caption_chunks_html(timing, scene, spec))
+
+
+def _scene_evidence_board(scene: dict, timing: dict, spec: dict,
+                          index: int, total: int) -> str:
+    sub = _esc(str(scene.get("subtitle", "")))
+    return (
+        _tagrow(spec, scene, index, total)
+        + f'<h1 class="title anim" data-delay="0.05">{_esc(str(scene.get("title", "")))}</h1>'
+        + (f'<div class="subtitle anim" data-delay="0.10">{sub}</div>' if sub else "")
+        + '<div class="visual">' + build_evidence_board_html(scene) + "</div>"
+        + _caption_chunks_html(timing, scene, spec))
+
+
+def _scene_media_split_wipe(scene: dict, timing: dict, spec: dict,
+                            index: int, total: int) -> str:
+    sub = _esc(str(scene.get("subtitle", "")))
+    return (
+        _tagrow(spec, scene, index, total)
+        + f'<h1 class="title anim" data-delay="0.05">{_esc(str(scene.get("title", "")))}</h1>'
+        + (f'<div class="subtitle anim" data-delay="0.10">{sub}</div>' if sub else "")
+        + '<div class="visual">' + build_media_split_wipe_html(scene) + "</div>"
+        + _caption_chunks_html(timing, scene, spec))
+
+
+def _scene_chat_evidence(scene: dict, timing: dict, spec: dict,
+                         index: int, total: int) -> str:
+    sub = _esc(str(scene.get("subtitle", "")))
+    return (
+        _tagrow(spec, scene, index, total)
+        + f'<h1 class="title anim" data-delay="0.05">{_esc(str(scene.get("title", "")))}</h1>'
+        + (f'<div class="subtitle anim" data-delay="0.10">{sub}</div>' if sub else "")
+        + '<div class="visual">' + build_chat_evidence_html(scene) + "</div>"
+        + _caption_chunks_html(timing, scene, spec))
+
+
+
+def _scene_person_spotlight(scene: dict, timing: dict, spec: dict,
+                            index: int, total: int) -> str:
+    sub = _esc(str(scene.get("subtitle", "")))
+    return (
+        _tagrow(spec, scene, index, total)
+        + f'<h1 class="title anim" data-delay="0.05">{_esc(str(scene.get("title", "")))}</h1>'
+        + (f'<div class="subtitle anim" data-delay="0.10">{sub}</div>' if sub else "")
+        + '<div class="visual">' + build_person_spotlight_html(scene) + "</div>"
+        + _caption_chunks_html(timing, scene, spec))
+
+
 _BUILDERS = {
     "intro": _scene_intro,
     "question": _scene_question,
@@ -1775,7 +2035,56 @@ _BUILDERS = {
     "matrix_2x2": _scene_matrix_2x2,
     "terminal_demo": _scene_terminal_demo,
     "chapter_toc": _scene_chapter_toc,
+    "news_clipping": _scene_news_clipping,
+    "social_post": _scene_social_post,
+    "broll_overlay": _scene_broll_overlay,
+    "map_spotlight": _scene_map_spotlight,
+    "document_zoom": _scene_document_zoom,
+    "pdf_highlight_zoom": _scene_pdf_highlight_zoom,
+    "evidence_board": _scene_evidence_board,
+    "media_split_wipe": _scene_media_split_wipe,
+    "chat_evidence": _scene_chat_evidence,
+    "person_spotlight": _scene_person_spotlight,
 }
+
+
+
+_UNBREAKABLE_TITLE_PHRASES = (
+    "الواي فاي",
+    "واي فاي",
+    "الذكاء الاصطناعي",
+    "إنترنت الأشياء",
+    "جهاز التوجيه",
+    "الطاقة الشمسية",
+    "الخط الزمني",
+    "في المئة",
+    "في المائة",
+    "دون أن",
+)
+
+
+def _protect_title_compounds(text: str) -> str:
+    """Bind common multi-word Arabic compound terms with NBSP so titles never split them across lines."""
+    out = text
+    for phrase in _UNBREAKABLE_TITLE_PHRASES:
+        if phrase in out:
+            out = out.replace(phrase, phrase.replace(" ", "\u00A0"))
+    return out
+
+
+def _apply_title_long_class(html_fragment: str, threshold: int = 72) -> str:
+    """Attach 'title-long' to long titles and bind common compound phrases with NBSP."""
+    import html as _html_mod
+
+    def _repl(m: re.Match) -> str:
+        attrs, inner = m.group(1), m.group(2)
+        inner = _protect_title_compounds(inner)
+        plain = _html_mod.unescape(re.sub(r"<[^>]+>", "", inner)).strip()
+        if len(plain) > threshold and "title-long" not in attrs:
+            attrs = attrs.replace('class="title', 'class="title title-long', 1)
+        return f"<h1 {attrs}>{inner}</h1>"
+
+    return re.sub(r"<h1\s+([^>]*class=\"title[^\"]*\"[^>]*)>(.*?)</h1>", _repl, html_fragment, flags=re.DOTALL)
 
 
 def build_flat_reels_html(spec: dict, timings: list[dict],
@@ -1796,10 +2105,23 @@ def build_flat_reels_html(spec: dict, timings: list[dict],
         sc = scenes_by_id[tm["id"]]
         builder = _BUILDERS[sc["type"]]
         layout = str(sc.get("layout", "body"))
-        inner = builder(sc, tm, spec, i, total_scenes)
+        inner = _apply_title_long_class(builder(sc, tm, spec, i, total_scenes))
+        backdrop_html = build_scene_backdrop_html(sc, scene_duration=float(tm["duration"]))
+        bd_cls = " has-backdrop" if backdrop_html else ""
+        annot_html = build_annotations_html(sc)
+        ribbon_html = build_source_ribbon_html(sc)
+        pip_html = build_person_pip_html(sc)
+        _narr_txt = str(sc.get("text") or "")
+        _lead_ratio = 0.0
+        if ":" in _narr_txt:
+            _pre_c = _narr_txt.split(":", 1)[0]
+            _w_pre = len(_pre_c.split())
+            _w_tot = len(_narr_txt.split())
+            if _w_pre > 0 and _w_tot > _w_pre:
+                _lead_ratio = round(min(0.45, _w_pre / _w_tot), 3)
         scene_divs.append(
-            f'<div class="scene layout-{_attr(layout)}" '
-            f'id="scene-{_attr(tm["id"])}">{inner}</div>')
+            f'<div class="scene layout-{_attr(layout)}{bd_cls}" '
+            f'id="scene-{_attr(tm["id"])}" data-lead-ratio="{_lead_ratio:.3f}">{backdrop_html}{inner}{ribbon_html}{pip_html}{annot_html}</div>')
         bp = (beat_profiles or {}).get(tm["id"]) or {}
         peaks = bp.get("peaks") if bp else (tm.get("peaks") or sc.get("peaks") or [])
         js_scenes.append({
@@ -1818,6 +2140,7 @@ def build_flat_reels_html(spec: dict, timings: list[dict],
         .replace("__TRANS__", json.dumps(default_trans))
         .replace("__PHYSICS__", json.dumps(physics_mode))
         .replace("__CAMERA__", json.dumps(camera_move))
+        .replace("__EDITORIAL_MEDIA_JS__", editorial_media_js())
     )
     js = ("const SCENES = " + json.dumps(js_scenes, ensure_ascii=False)
           + ";\n" + js)
@@ -1847,17 +2170,24 @@ def build_flat_reels_html(spec: dict, timings: list[dict],
         '<div class="bg-corner-tl"></div>'
         '<div class="bg-corner-br"></div>'
     )
+    _lang_raw = str(spec.get("language") or "auto").strip().lower()
+    if _lang_raw not in ("ar", "en"):
+        _all_txt = " ".join(str(s.get("text") or s.get("title") or "") for s in (spec.get("scenes") or []))
+        _lang_eff = "ar" if any("\u0600" <= ch <= "\u06ff" for ch in _all_txt) else "en"
+    else:
+        _lang_eff = _lang_raw
+    _dir_eff = "ltr" if _lang_eff == "en" else "rtl"
     return (
-        "<!DOCTYPE html><html dir=\"rtl\" lang=\"ar\"><head>"
+        f"<!DOCTYPE html><html dir=\"{_dir_eff}\" lang=\"{_lang_eff}\"><head>"
         "<meta charset=\"utf-8\"><style>"
-        + _font_face_css(embed_font) + _css(pal, width, height)
-        + f"</style></head><body class=\"fmt-{fmt_cls}\"><div id=\"stage\">"
+        + _font_face_css(embed_font) + _css(pal, width, height) + editorial_media_css()
+        + f"</style></head><body class=\"fmt-{fmt_cls}{' lang-en' if _lang_eff == 'en' else ''}\" data-look=\"{_attr(str(spec.get('look', 'clean_broadcast')))}\" data-tilt3d=\"{'1' if spec.get('tilt_3d', False) else '0'}\"><div id=\"stage\">"
         "<div class=\"paper-grid\"></div>"
         + bg_motifs
-        + "<div id=\"progress\"><div id=\"progressbar\"></div></div>"
+        + ("<div class=\"ed-seg-progress\">" + "".join("<div class=\"ed-seg-track\"><div class=\"ed-seg-fill\"></div></div>" for _ in timings) + "</div><div id=\"progress\" style=\"display:none\"><div id=\"progressbar\"></div></div>" if spec.get("segmented_progress") else "<div id=\"progress\"><div id=\"progressbar\"></div></div>")
         + "".join(scene_divs)
         + (f'<div class="brand-watermark">{_esc(str(spec["watermark"]))}</div>' if spec.get("watermark") else "")
-        + "</div><script>" + js + "</script></body></html>")
+        + "<div class=\"ed-vignette-overlay\"></div><div class=\"ed-grain-overlay\" id=\"edGrain\"></div>"+ "</div><script>" + js + "</script></body></html>")
 
 
 # Unified alias for both reels and long-form explainers
@@ -1958,7 +2288,13 @@ def render_flat_reels(spec: dict, output_path: str,
                       scale: float = 1.0,
                       keep_frames: bool = False,
                       work_dir: str | None = None,
-                      pipe_mode: bool = False
+                      pipe_mode: bool = False,
+                      workers: int = 1,
+                      capture_format: str = "png",
+                      jpeg_quality: int = 92,
+                      use_cdp: bool = True,
+                      use_scene_cache: bool = False,
+                      preset: str = "medium"
                       ) -> tuple[bool, dict]:
     """Render any reel or long-form explainer spec to mp4 via the browser engine."""
     spec = apply_brand_kit(spec)
@@ -1978,38 +2314,76 @@ def render_flat_reels(spec: dict, output_path: str,
     pace = measure_narration_pace(
         spec, timings, target_duration=spec.get("target_duration"))
     width, height, fmt_cls = resolve_dimensions(spec)
-    import tempfile
+    import shutil
 
+    owns_tmp = work_dir is None
     tmp = work_dir or get_fast_scratch_dir(prefix="agentcut-browser-render-")
     os.makedirs(tmp, exist_ok=True)
-    beat_profiles = build_scene_beat_profile(spec, timings, base_dir=base_dir)
-    ok, mix = build_audio_mix(spec, timings, base_dir, tmp,
-                              beat_profiles=beat_profiles)
-    if not ok:
-        return False, mix
-    html = build_flat_reels_html(spec, timings, beat_profiles=beat_profiles)
-    ok, info = render_browser_page(
-        html, total, mix["output"], output_path,
-        fps=int(spec.get("fps", 30)),
-        width=width, height=height,
-        scale=scale, keep_frames=keep_frames, work_dir=tmp, pipe_mode=pipe_mode)
-    if not ok:
-        return False, info
-    info["duration"] = total
-    info["scenes"] = len(timings)
-    info["palette"] = spec.get("palette", "cream")
-    info["format"] = fmt_cls
-    info["width"] = width
-    info["height"] = height
-    info["pace"] = pace
-    info["music_ducked"] = bool(mix.get("ducked", False))
-    info["sfx_cues"] = int(mix.get("sfx_cues", 0))
-    info["jl_cuts_applied"] = int(mix.get("jl_cuts_applied", 0))
-    info["audio_audit"] = mix.get("audit")
-    info["beat_profiles"] = beat_profiles
-    info["scene_manifest"] = compute_spec_scene_manifest(spec, timings)
-    info["visual_audit"] = audit_html_motion_continuity(html, spec)
-    return True, info
+    try:
+        beat_profiles = build_scene_beat_profile(spec, timings, base_dir=base_dir)
+        ok, mix = build_audio_mix(spec, timings, base_dir, tmp,
+                                  beat_profiles=beat_profiles)
+        if not ok:
+            return False, mix
+        html = build_flat_reels_html(spec, timings, beat_profiles=beat_profiles)
+        fps_val = int(spec.get("fps", 30))
+        inc_report = None
+        if use_scene_cache:
+            from .cache import plan_incremental_scene_render, store_scene_cache
+
+            inc_report = plan_incremental_scene_render(spec, project_dir=base_dir)
+            clip_paths: list[str] = []
+            for idx_s, tm in enumerate(timings):
+                entry = inc_report["scenes"][idx_s]
+                if entry["cached"] and entry["cached_path"] and os.path.isfile(entry["cached_path"]):
+                    clip_paths.append(entry["cached_path"])
+                    continue
+                scene_mp4 = os.path.join(tmp, f"scene_{tm['id']}.mp4")
+                sc_tmp = os.path.join(tmp, f"sc_work_{tm['id']}")
+                ok_s, info_s = render_browser_page(
+                    html, float(tm["duration"]), None, scene_mp4,
+                    fps=fps_val, width=width, height=height, scale=scale,
+                    keep_frames=False, work_dir=sc_tmp, pipe_mode=pipe_mode,
+                    workers=workers, capture_format=capture_format, jpeg_quality=jpeg_quality,
+                    use_cdp=use_cdp, preset=preset, start_time=float(tm["start"]),
+                )
+                if not ok_s:
+                    return False, info_s
+                stored = store_scene_cache(entry["cache_key"], scene_mp4, project_dir=base_dir)
+                clip_paths.append(str(stored))
+            ok, info = concat_scene_clips(clip_paths, mix["output"], output_path)
+            if not ok:
+                return False, info
+        else:
+            ok, info = render_browser_page(
+                html, total, mix["output"], output_path,
+                fps=fps_val,
+                width=width, height=height,
+                scale=scale, keep_frames=keep_frames, work_dir=tmp, pipe_mode=pipe_mode,
+                workers=workers, capture_format=capture_format, jpeg_quality=jpeg_quality,
+                use_cdp=use_cdp, preset=preset)
+            if not ok:
+                return False, info
+        info["duration"] = total
+        info["scenes"] = len(timings)
+        info["palette"] = spec.get("palette", "cream")
+        info["format"] = fmt_cls
+        info["width"] = width
+        info["height"] = height
+        info["pace"] = pace
+        info["music_ducked"] = bool(mix.get("ducked", False))
+        info["sfx_cues"] = int(mix.get("sfx_cues", 0))
+        info["jl_cuts_applied"] = int(mix.get("jl_cuts_applied", 0))
+        info["audio_audit"] = mix.get("audit")
+        info["beat_profiles"] = beat_profiles
+        info["scene_manifest"] = compute_spec_scene_manifest(spec, timings)
+        if inc_report is not None:
+            info["incremental_cache"] = inc_report
+        info["visual_audit"] = audit_html_motion_continuity(html, spec)
+        return True, info
+    finally:
+        if owns_tmp and not keep_frames:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 # Unified alias for long-form explainers & vertical reels alike
@@ -2032,14 +2406,18 @@ def render_flat_reels_frame(spec: dict, t: float, out_png: str,
     width, height, _ = resolve_dimensions(spec)
     beat_profiles = build_scene_beat_profile(spec, timings, base_dir=base_dir)
     html = build_flat_reels_html(spec, timings, beat_profiles=beat_profiles)
+    import shutil
     import tempfile
 
     tmp = tempfile.mkdtemp(prefix="agentcut-flat-frame-")
-    html_path = os.path.join(tmp, "render.html")
-    with open(html_path, "w", encoding="utf-8") as fh:
-        fh.write(html)
-    return capture_single_frame(html_path, t, out_png,
-                                width=width, height=height, scale=scale)
+    try:
+        html_path = os.path.join(tmp, "render.html")
+        with open(html_path, "w", encoding="utf-8") as fh:
+            fh.write(html)
+        return capture_single_frame(html_path, t, out_png,
+                                    width=width, height=height, scale=scale)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 render_video_frame = render_flat_reels_frame

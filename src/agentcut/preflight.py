@@ -13,7 +13,9 @@ Provides:
 from __future__ import annotations
 
 import os
+import re
 import shutil
+import subprocess
 import sys
 from typing import Any
 
@@ -117,7 +119,92 @@ def preflight_audit(
     }
 
 
-def doctor_environment(probe_browser: bool = False) -> dict[str, Any]:
+AUDIO_DIR_EXTS = (".wav", ".mp3", ".m4a", ".ogg")
+
+
+def check_audio_dir(
+    audio_dir: str,
+    scene_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    """Validate a directory of real/cloned pre-recorded scene audio files before rendering.
+
+    Checks that `audio_dir` exists, matches expected scene IDs (`s1..sN` or `1..N`,
+    `.wav`/`.mp3`/`.m4a`/`.ogg`), and flags missing scenes or empty (0-byte) files.
+    """
+    warnings: list[str] = []
+    matched: dict[str, str] = {}
+    missing: list[str] = []
+    empty: list[str] = []
+
+    if not audio_dir or not os.path.isdir(audio_dir):
+        msg = f"audio_dir not found: {audio_dir!r}"
+        warnings.append(msg)
+        return {
+            "ok": False,
+            "audio_dir": str(audio_dir or ""),
+            "matched": matched,
+            "missing": list(scene_ids or []),
+            "empty": empty,
+            "warnings": warnings,
+        }
+
+    ids = list(scene_ids) if scene_ids else []
+    if not ids:
+        for fname in sorted(os.listdir(audio_dir)):
+            stem, ext = os.path.splitext(fname)
+            if ext.lower() in AUDIO_DIR_EXTS:
+                fpath = os.path.join(audio_dir, fname)
+                if os.path.getsize(fpath) <= 0:
+                    empty.append(stem)
+                    warnings.append(f"Empty (0-byte) audio file: {fpath}")
+                else:
+                    matched[stem] = fpath
+        if not matched and not empty:
+            warnings.append(f"No audio files ({', '.join(AUDIO_DIR_EXTS)}) found in {audio_dir!r}")
+        return {
+            "ok": bool(matched) and not empty,
+            "audio_dir": audio_dir,
+            "matched": matched,
+            "missing": missing,
+            "empty": empty,
+            "warnings": warnings,
+        }
+
+    for idx, sid in enumerate(ids, 1):
+        stems = [sid, f"scene_{idx}", str(idx), f"{idx:02d}"]
+        found_path = None
+        for st in stems:
+            for ext in AUDIO_DIR_EXTS:
+                cand = os.path.join(audio_dir, st + ext)
+                if os.path.isfile(cand):
+                    found_path = cand
+                    break
+            if found_path:
+                break
+        if not found_path:
+            missing.append(sid)
+            warnings.append(f"Missing audio file for scene {sid!r} in {audio_dir!r} (expected e.g. {sid}.wav or {sid}.mp3)")
+        elif os.path.getsize(found_path) <= 0:
+            empty.append(sid)
+            warnings.append(f"Empty (0-byte) audio file for scene {sid!r}: {found_path}")
+        else:
+            matched[sid] = found_path
+
+    return {
+        "ok": (not missing) and (not empty) and bool(matched),
+        "audio_dir": audio_dir,
+        "matched": matched,
+        "missing": missing,
+        "empty": empty,
+        "warnings": warnings,
+    }
+
+
+def doctor_environment(
+    probe_browser: bool = False,
+    audio_dir: str | None = None,
+    scene_ids: list[str] | None = None,
+) -> dict[str, Any]:
     """Inspect local runtime readiness for AgentCut v3.4.5."""
     ffmpeg_path = shutil.which("ffmpeg")
     ffprobe_path = shutil.which("ffprobe")
@@ -144,6 +231,30 @@ def doctor_environment(probe_browser: bool = False) -> dict[str, Any]:
     browser_launch_ok = chromium_available() if probe_browser else PLAYWRIGHT_AVAILABLE
     core_ok = bool(ffmpeg_path and ffprobe_path and cairo_ok)
 
+    import importlib.util
+    edge_installed = importlib.util.find_spec("edge_tts") is not None
+    edge_version = None
+    if edge_installed:
+        try:
+            import importlib.metadata as _im
+            edge_version = _im.version("edge-tts")
+        except Exception:
+            edge_version = "installed"
+    espeak_bin = shutil.which("espeak-ng") or shutil.which("espeak")
+    espeak_version = None
+    if espeak_bin:
+        try:
+            _ep = subprocess.run([espeak_bin, "--version"], capture_output=True, text=True, timeout=5)
+            _raw_out = (_ep.stdout or _ep.stderr or "").strip()
+            _vm = re.search(r"(\d+\.\d+(?:\.\d+)?)", _raw_out)
+            if _vm:
+                espeak_version = _vm.group(1)
+            else:
+                _lines = _raw_out.splitlines()
+                espeak_version = _lines[0].strip() if _lines else "installed"
+        except Exception:
+            espeak_version = "installed"
+
     return {
         "ok": core_ok,
         "python_version": sys.version.split()[0],
@@ -158,5 +269,34 @@ def doctor_environment(probe_browser: bool = False) -> dict[str, Any]:
             "NotoSansArabic-Bold.ttf": noto_ok,
         },
         "ram_disk_shm_free_mb": shm_free_mb,
-        "fast_scratch_dir": get_fast_scratch_dir(),
+        "fast_scratch_dir": ("/dev/shm" if (os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK)) else __import__("tempfile").gettempdir()),
+        "tts_providers": {
+            "edge_tts_installed": edge_installed,
+            "edge_tts_version": edge_version,
+            "espeak_binary": espeak_bin,
+            "espeak_version": espeak_version,
+            "offline_speech_ready": bool(espeak_bin),
+            "speech_warning": (
+                None if espeak_bin else (
+                    "espeak-ng is missing (offline_speech_ready=false): if edge-tts is unavailable, renders will fall back to sine tones instead of speech."
+                    if edge_installed else
+                    "No speech engine detected (espeak-ng and edge-tts are both missing): renders will fall back to sine tones (offline_fallback) with NO spoken voice."
+                )
+            ),
+            "speech_install_hint": (
+                None if espeak_bin else
+                "Install espeak-ng (e.g. apt-get install -y espeak-ng or dpkg -i espeak-ng*.deb) or pip install edge-tts before rendering."
+            ),
+        },
+        "audio_dir_check": (check_audio_dir(audio_dir, scene_ids=scene_ids) if audio_dir is not None else None),
+        "warnings": (
+            ([] if espeak_bin else [
+                (
+                    "espeak-ng is missing (offline_speech_ready=false): renders will fall back to sine tones if edge-tts is unreachable. Install espeak-ng to keep offline speech ready."
+                    if edge_installed else
+                    "No speech engine detected (espeak-ng and edge-tts are both missing): renders will fall back to sine tones (offline_fallback) with NO spoken voice. Install espeak-ng or edge-tts before rendering."
+                )
+            ])
+            + (check_audio_dir(audio_dir, scene_ids=scene_ids)["warnings"] if audio_dir is not None else [])
+        ),
     }

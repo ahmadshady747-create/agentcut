@@ -6,6 +6,9 @@ import sys
 from typing import Any
 
 from . import __version__
+from .autopilot import autopilot_produce, export_spec_srt
+from .otio import export_otio_timeline
+from .youtube_publisher import publish_video_to_youtube
 from .beat_sync import analyze_audio_beats, build_scene_beat_profile
 from .browser_render import DEFAULT_LOUDNESS_TARGET, audit_audio_mix
 from .flat_reels import (
@@ -29,7 +32,22 @@ from .director_browser import script_to_spec
 from .preflight import doctor_environment, preflight_audit
 from .multi_export import export_multi_format, render_thumbnail_html, render_thumbnail_png
 from .scene_patch import generate_hook_ab_variants, patch_scene
-from .visual_qc import audit_html_motion_continuity, audit_rendered_frames, render_contact_sheet
+from .visual_qc import (
+    audit_html_motion_continuity,
+    audit_rendered_frames,
+    auto_heal_spec,
+    inspect_dom_layout,
+    render_contact_sheet,
+)
+from .script_polisher import clean_spoken_text, polish_script_scenes
+from .tts import list_voices as list_tts_voices_fn, synthesize_speech
+from .deepgram_align import align_scene_audio
+from .media_resolver import resolve_spec_media
+from .geo_maps import list_geojson_countries
+from .editorial_media import list_map_regions
+from .plugins import list_plugins, load_plugins_from_dir, register_custom_brand_kit
+from .bundle import export_project_bundle, inspect_project_bundle
+from .batch import batch_produce
 from .icons import list_icons, list_illustrations, search_icons
 from .soundscape import (
     generate_ambient_music_bed,
@@ -162,6 +180,12 @@ TOOLS: list[dict[str, Any]] = [
                 "base_dir": {"type": "string"},
                 "scale": {"type": "number"},
                 "keep_frames": {"type": "boolean"},
+                "workers": {"type": "integer", "default": 1},
+                "capture_format": {"type": "string", "enum": ["png", "jpeg"], "default": "png"},
+                "jpeg_quality": {"type": "integer", "default": 92},
+                "pipe_mode": {"type": "boolean", "default": False},
+                "use_scene_cache": {"type": "boolean", "default": False},
+                "preset": {"type": "string", "default": "medium"},
             },
             "required": ["spec", "output_path"],
         },
@@ -276,6 +300,225 @@ TOOLS: list[dict[str, Any]] = [
             "required": ["output_path", "duration"],
         },
     },
+    {
+        "name": "autopilot_produce",
+        "description": "One-command script-to-video pipeline: polish script, direct spec, synthesize TTS, align words (Deepgram or balanced fallback), export .srt/.otio, and render fast cached MP4.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "script_text": {"type": "string"},
+                "output_path": {"type": "string"},
+                "work_dir": {"type": "string"},
+                "title": {"type": "string"},
+                "brand_kit": {"type": "string", "default": "tab_ezzay"},
+                "format": {"type": "string", "enum": ["vertical", "landscape", "square"], "default": "vertical"},
+                "voice": {"type": "string"},
+                "capture_format": {"type": "string", "enum": ["png", "jpeg"], "default": "jpeg"},
+                "preset": {"type": "string", "default": "fast"},
+                "workers": {"type": "integer", "default": 1},
+                "use_scene_cache": {"type": "boolean", "default": True},
+                "export_srt": {"type": "boolean", "default": True},
+                "strict_tts": {"type": "boolean", "default": False},
+                "tts_provider": {"type": "string", "enum": ["auto", "edge", "espeak", "audio-dir"], "default": "auto"},
+                "tts_rate": {"type": "string", "default": "+0%"},
+                "audio_dir": {"type": "string"},
+                "with_soundscape": {"type": "boolean", "default": False},
+                "auto_heal": {"type": "boolean", "default": False},
+                "publish_kit": {"type": "boolean", "default": False},
+                "ab_hooks": {"type": "boolean", "default": False},
+                "include_square": {"type": "boolean", "default": False},
+                "language": {"type": "string", "enum": ["auto", "ar", "en"], "default": "auto"},
+                "export_otio": {"type": "boolean", "default": False},
+            },
+            "required": ["script_text", "output_path"],
+        },
+    },
+    {
+        "name": "export_otio",
+        "description": "Export an AgentCut spec to a standards-compliant OpenTimelineIO (.otio) timeline with Video/Audio tracks and scene markers.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spec": {"type": "object"},
+                "output_path": {"type": "string"},
+                "base_dir": {"type": "string", "default": "."},
+                "video_path": {"type": "string"},
+                "fps": {"type": "integer", "default": 30},
+            },
+            "required": ["spec", "output_path"],
+        },
+    },
+    {
+        "name": "export_srt",
+        "description": "Export a unified, balanced .srt subtitle file for all scenes in an AgentCut spec.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spec": {"type": "object"},
+                "output_path": {"type": "string"},
+                "base_dir": {"type": "string", "default": "."},
+                "max_words_per_cue": {"type": "integer", "default": 5},
+            },
+            "required": ["spec", "output_path"],
+        },
+    },
+    {
+        "name": "publish_youtube",
+        "description": "Prepare metadata or upload a rendered MP4 to YouTube (safe dry-run unless confirm_publish=true).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "video_path": {"type": "string"},
+                "brief": {"type": "object"},
+                "title": {"type": "string"},
+                "description": {"type": "string"},
+                "tags": {"type": "array", "items": {"type": "string"}},
+                "privacy_status": {"type": "string", "enum": ["private", "unlisted", "public"], "default": "private"},
+                "confirm_publish": {"type": "boolean", "default": False},
+            },
+            "required": ["video_path"],
+        },
+    },
+    {
+        "name": "polish_script",
+        "description": "Clean and polish raw Arabic/English spoken script text (remove stage directions, normalize punctuation, optionally split scenes).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "script_text": {"type": "string"},
+                "split_scenes": {"type": "boolean", "default": False},
+            },
+            "required": ["script_text"],
+        },
+    },
+    {
+        "name": "synthesize_speech",
+        "description": "Synthesize Arabic/English speech audio via edge-tts with loud fallback reporting and optional strict=True mode.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "text": {"type": "string"},
+                "output_audio": {"type": "string"},
+                "output_srt": {"type": "string"},
+                "voice": {"type": "string"},
+                "strict": {"type": "boolean", "default": False},
+            },
+            "required": ["text", "output_audio"],
+        },
+    },
+    {
+        "name": "list_tts_voices",
+        "description": "List available neural TTS voices, optionally filtered by language prefix (e.g. 'ar', 'en').",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"language_prefix": {"type": "string"}},
+        },
+    },
+    {
+        "name": "align_audio",
+        "description": "Align narration audio to exact word-level timestamps via Deepgram or fallback aligner.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "text": {"type": "string"},
+                "audio_path": {"type": "string"},
+                "provider": {"type": "string", "default": "deepgram"},
+                "api_key": {"type": "string"},
+                "language": {"type": "string", "default": "ar"},
+            },
+            "required": ["text", "audio_path"],
+        },
+    },
+    {
+        "name": "inspect_dom_layout",
+        "description": "Run real Chromium getBoundingClientRect() DOM inspection (or static fallback) to detect clipping, overflow, and element overlap.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spec": {"type": "object"},
+                "base_dir": {"type": "string"},
+                "sample_offset": {"type": "number", "default": 0.5},
+            },
+            "required": ["spec"],
+        },
+    },
+    {
+        "name": "auto_heal_spec",
+        "description": "Automatically repair clipping, overflow, and overlap defects detected in a video spec.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spec": {"type": "object"},
+                "defects": {"type": "array", "items": {"type": "object"}},
+                "base_dir": {"type": "string"},
+            },
+            "required": ["spec"],
+        },
+    },
+    {
+        "name": "resolve_media",
+        "description": "Resolve local/remote media assets and PDF pages inside a video spec into embedded data URIs.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spec": {"type": "object"},
+                "base_dir": {"type": "string", "default": "."},
+            },
+            "required": ["spec"],
+        },
+    },
+    {
+        "name": "list_geo_countries",
+        "description": "List all built-in GeoJSON countries and editorial map regions available for map_spotlight scenes.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "manage_plugins",
+        "description": "List registered custom plugins, load declarative JSON plugins from a directory, or register a custom brand kit.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["list", "load_dir", "register_brand_kit"], "default": "list"},
+                "plugins_dir": {"type": "string"},
+                "name": {"type": "string"},
+                "config": {"type": "object"},
+                "description": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "export_project_bundle",
+        "description": "Package or inspect a self-contained portable AgentCut project .zip bundle (spec, preview HTML, assets, exports, SHA-256 manifest).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["export", "inspect"], "default": "export"},
+                "spec": {"type": "object"},
+                "bundle_zip": {"type": "string"},
+                "base_dir": {"type": "string"},
+                "video_path": {"type": "string"},
+                "srt_path": {"type": "string"},
+                "otio_path": {"type": "string"},
+            },
+            "required": ["bundle_zip"],
+        },
+    },
+    {
+        "name": "batch_produce",
+        "description": "Run sequential batch autopilot production across multiple scripts (list or JSON/JSONL manifest) and write batch_report.json.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "jobs": {"type": "array", "items": {"type": "object"}},
+                "manifest_path": {"type": "string"},
+                "output_dir": {"type": "string"},
+                "default_options": {"type": "object"},
+                "continue_on_error": {"type": "boolean", "default": True},
+                "export_bundles": {"type": "boolean", "default": False},
+            },
+            "required": ["output_dir"],
+        },
+    },
 ]
 
 
@@ -285,7 +528,14 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
             args["spec"], args["output_path"],
             base_dir=args.get("base_dir", "."),
             scale=float(args.get("scale", 1.0)),
-            keep_frames=bool(args.get("keep_frames", False)))
+            keep_frames=bool(args.get("keep_frames", False)),
+            workers=int(args.get("workers", 1)),
+            capture_format=str(args.get("capture_format", "png")),
+            jpeg_quality=int(args.get("jpeg_quality", 92)),
+            pipe_mode=bool(args.get("pipe_mode", False)),
+            use_scene_cache=bool(args.get("use_scene_cache", False)),
+            preset=str(args.get("preset", "medium")),
+        )
         return {"ok": ok, **info}
     if name == "render_video_frame":
         ok, info = render_video_frame(
@@ -423,6 +673,151 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
             preset=args.get("preset", "warm_studio"),
             volume_db=args.get("volume_db"))
         return {"ok": ok, **info}
+    if name == "autopilot_produce":
+        ok, info = autopilot_produce(
+            args["script_text"],
+            args["output_path"],
+            work_dir=args.get("work_dir"),
+            title=str(args.get("title", "")),
+            brand_kit=str(args.get("brand_kit", "tab_ezzay")),
+            format_name=str(args.get("format", "vertical")),
+            voice=args.get("voice"),
+            strict_tts=bool(args.get("strict_tts", False)),
+            tts_provider=str(args.get("tts_provider", "auto")),
+            tts_rate=str(args.get("tts_rate", "+0%")),
+            audio_dir=args.get("audio_dir"),
+            with_soundscape=bool(args.get("with_soundscape", False)),
+            auto_heal=bool(args.get("auto_heal", False)),
+            publish_kit=bool(args.get("publish_kit", False)),
+            ab_hooks=bool(args.get("ab_hooks", False)),
+            include_square=bool(args.get("include_square", False)),
+            language=str(args.get("language", "auto")),
+            capture_format=str(args.get("capture_format", "jpeg")),
+            preset=str(args.get("preset", "fast")),
+            workers=int(args.get("workers", 1)),
+            use_scene_cache=bool(args.get("use_scene_cache", True)),
+            export_srt=bool(args.get("export_srt", True)),
+            export_otio=bool(args.get("export_otio", False)),
+        )
+        return {"ok": ok, **info}
+    if name == "export_otio":
+        from .flat_reels import compute_scene_timings
+        base_dir = str(args.get("base_dir", "."))
+        timings, _tot, errs = compute_scene_timings(args["spec"], base_dir)
+        if errs:
+            return {"ok": False, "code": "TIMING_FAILED", "message": "; ".join(errs)}
+        ok, info = export_otio_timeline(
+            args["spec"], timings, args["output_path"],
+            video_path=args.get("video_path"), base_dir=base_dir,
+            fps=args.get("fps"),
+        )
+        return {"ok": ok, **info}
+    if name == "export_srt":
+        from .flat_reels import compute_scene_timings
+        base_dir = str(args.get("base_dir", "."))
+        timings, _tot, errs = compute_scene_timings(args["spec"], base_dir)
+        if errs:
+            return {"ok": False, "code": "TIMING_FAILED", "message": "; ".join(errs)}
+        ok, info = export_spec_srt(
+            args["spec"], timings, args["output_path"],
+            max_words_per_cue=int(args.get("max_words_per_cue", 5)),
+        )
+        return {"ok": ok, **info}
+    if name == "publish_youtube":
+        ok, info = publish_video_to_youtube(
+            args["video_path"],
+            brief=args.get("brief"),
+            title=args.get("title"),
+            description=args.get("description"),
+            tags=args.get("tags"),
+            privacy_status=args.get("privacy_status"),
+            confirm_publish=bool(args.get("confirm_publish", False)),
+        )
+        return {"ok": ok, **info}
+    if name == "polish_script":
+        cleaned = clean_spoken_text(args["script_text"])
+        out: dict[str, Any] = {"ok": True, "cleaned_text": cleaned}
+        if args.get("split_scenes"):
+            out["scenes"] = polish_script_scenes(args["script_text"])
+        return out
+    if name == "synthesize_speech":
+        res = synthesize_speech(
+            args["text"],
+            args["output_audio"],
+            output_srt=args.get("output_srt"),
+            voice=args.get("voice"),
+            strict=bool(args.get("strict", False)),
+        )
+        return {"ok": not bool(res.get("error")), **res}
+    if name == "list_tts_voices":
+        voices = list_tts_voices_fn(args.get("language_prefix"))
+        return {"ok": True, "count": len(voices), "voices": voices}
+    if name == "align_audio":
+        res = align_scene_audio(
+            args["text"],
+            audio_path=args["audio_path"],
+            provider=str(args.get("provider", "deepgram")),
+            api_key=args.get("api_key"),
+            language=str(args.get("language", "ar")),
+        )
+        return {"ok": True, **res}
+    if name == "inspect_dom_layout":
+        return inspect_dom_layout(
+            args["spec"],
+            base_dir=args.get("base_dir"),
+            sample_offset=float(args.get("sample_offset", 0.5)),
+        )
+    if name == "auto_heal_spec":
+        healed, report = auto_heal_spec(
+            args["spec"],
+            defects=args.get("defects"),
+            base_dir=args.get("base_dir"),
+        )
+        return {"ok": True, "spec": healed, **report}
+    if name == "resolve_media":
+        resolved = resolve_spec_media(args["spec"], base_dir=str(args.get("base_dir", ".")))
+        return {"ok": True, "spec": resolved}
+    if name == "list_geo_countries":
+        countries = list_geojson_countries()
+        regions = list_map_regions()
+        return {"ok": True, "countries": countries, "country_count": len(countries), "regions": regions}
+    if name == "manage_plugins":
+        action = str(args.get("action", "list")).strip().lower()
+        if action == "load_dir":
+            ok, info = load_plugins_from_dir(str(args.get("plugins_dir", "")))
+            return {"ok": ok, **info}
+        if action == "register_brand_kit":
+            meta = register_custom_brand_kit(
+                str(args.get("name", "")),
+                args.get("config") or {},
+                description=str(args.get("description", "")),
+            )
+            return {"ok": True, "plugin": meta}
+        return {"ok": True, **list_plugins()}
+    if name == "export_project_bundle":
+        action = str(args.get("action", "export")).strip().lower()
+        if action == "inspect":
+            ok, info = inspect_project_bundle(args["bundle_zip"])
+            return {"ok": ok, **info}
+        ok, info = export_project_bundle(
+            args.get("spec") or {},
+            args["bundle_zip"],
+            base_dir=args.get("base_dir"),
+            video_path=args.get("video_path"),
+            srt_path=args.get("srt_path"),
+            otio_path=args.get("otio_path"),
+        )
+        return {"ok": ok, **info}
+    if name == "batch_produce":
+        src = args.get("jobs") if args.get("jobs") is not None else args.get("manifest_path", "")
+        ok, report = batch_produce(
+            src,
+            args["output_dir"],
+            default_options=args.get("default_options"),
+            continue_on_error=bool(args.get("continue_on_error", True)),
+            export_bundles=bool(args.get("export_bundles", False)),
+        )
+        return {"ok": ok, **report}
     return {"ok": False, "error": f"Unknown tool: {name}"}
 
 
@@ -459,7 +854,7 @@ def run_stdio_server() -> None:
 
 
 def main() -> None:
-    """Main entrypoint for agentcut-mcp console script."""
+    """Entry point for the `agentcut-mcp` console script."""
     run_stdio_server()
 
 

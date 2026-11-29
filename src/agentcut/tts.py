@@ -165,6 +165,7 @@ def _synthesize_offline_fallback(
     output_srt: Optional[str] = None,
     voice: Optional[str] = None,
     clean_captions: bool = True,
+    fallback_reason: str = "edge_tts_unavailable",
 ) -> Dict[str, Any]:
     """Offline procedural speech fallback using FFmpeg lavfi.
 
@@ -234,6 +235,8 @@ def _synthesize_offline_fallback(
         "text_length": len(text.strip()),
         "word_timings": word_timings,
         "fallback": True,
+        "tts_mode": "offline_fallback",
+        "fallback_reason": fallback_reason or "edge_tts_unavailable",
     }
 
 
@@ -246,13 +249,30 @@ async def _synthesize_async(
     volume: str = "+0%",
     pitch: str = "+0Hz",
     clean_captions: bool = True,
+    strict: bool = False,
+    prefer_espeak_fallback: bool = False,
 ) -> Dict[str, Any]:
     """Internal async implementation of edge-tts synthesis."""
     if not isinstance(text, str) or not text.strip():
         raise ValueError("Text to synthesize cannot be empty.")
 
     if not _HAS_EDGE_TTS or edge_tts is None:
-        return _synthesize_offline_fallback(text, output_audio, output_srt, voice, clean_captions=clean_captions)
+        if strict:
+            return {
+                "error": "edge-tts is not installed (--strict-tts forbids offline sine fallback)",
+                "code": "STRICT_TTS_FAILED",
+                "tts_mode": "failed",
+                "fallback": False,
+                "fallback_reason": "edge_tts_not_installed",
+            }
+        fb_fn = _auto_fallback if prefer_espeak_fallback else _synthesize_offline_fallback
+        kw = {"rate": rate} if fb_fn is _auto_fallback else {}
+        return fb_fn(
+            text, output_audio, output_srt, voice,
+            clean_captions=clean_captions,
+            fallback_reason="edge_tts_not_installed",
+            **kw,
+        )
 
     selected_voice = detect_voice(text, voice)
     abs_audio = os.path.abspath(output_audio)
@@ -293,14 +313,45 @@ async def _synthesize_async(
                     })
 
         if not audio_data:
-            return _synthesize_offline_fallback(text, output_audio, output_srt, voice, clean_captions=clean_captions)
+            if strict:
+                return {
+                    "error": "edge-tts returned empty audio stream (--strict-tts)",
+                    "code": "STRICT_TTS_FAILED",
+                    "tts_mode": "failed",
+                    "fallback": False,
+                    "fallback_reason": "edge_tts_empty_audio",
+                }
+            fb_fn = _auto_fallback if prefer_espeak_fallback else _synthesize_offline_fallback
+            kw = {"rate": rate} if fb_fn is _auto_fallback else {}
+            return fb_fn(
+                text, output_audio, output_srt, voice,
+                clean_captions=clean_captions,
+                fallback_reason="edge_tts_empty_audio",
+                **kw,
+            )
 
         with open(abs_audio, "wb") as f_audio:
             f_audio.write(audio_data)
 
         duration = _probe_audio_duration(abs_audio)
         if duration <= 0:
-            duration = _synthesize_offline_fallback(text, output_audio, output_srt, voice, clean_captions=clean_captions)["duration"]
+            if strict_tts:
+                return {
+                    "ok": False,
+                    "error": "edge-tts produced zero-duration audio",
+                    "code": "STRICT_TTS_FAILED",
+                    "tts_mode": "failed",
+                    "fallback": False,
+                    "fallback_reason": "edge_tts_zero_duration",
+                }
+            fb_fn = _auto_fallback if prefer_espeak_fallback else _synthesize_offline_fallback
+            kw = {"rate": rate} if fb_fn is _auto_fallback else {}
+            return fb_fn(
+                text, output_audio, output_srt, voice,
+                clean_captions=clean_captions,
+                fallback_reason="edge_tts_zero_duration",
+                **kw,
+            )
 
         tokens = text.strip().split()
         word_timings = []
@@ -357,9 +408,257 @@ async def _synthesize_async(
             "cues_count": cues_count,
             "text_length": len(text.strip()),
             "word_timings": word_timings,
+            "fallback": False,
+            "tts_mode": "edge_tts",
+            "fallback_reason": None,
         }
-    except Exception:
-        return _synthesize_offline_fallback(text, output_audio, output_srt, voice, clean_captions=clean_captions)
+    except Exception as exc:
+        reason = f"{type(exc).__name__}: {exc}"
+        if strict:
+            return {
+                "error": f"edge-tts failed ({reason}) and --strict-tts forbids offline fallback",
+                "code": "STRICT_TTS_FAILED",
+                "tts_mode": "failed",
+                "fallback": False,
+                "fallback_reason": reason,
+            }
+        fb_fn = _auto_fallback if prefer_espeak_fallback else _synthesize_offline_fallback
+        kw = {"rate": rate} if fb_fn is _auto_fallback else {}
+        return fb_fn(
+            text, output_audio, output_srt, voice,
+            clean_captions=clean_captions,
+            fallback_reason=reason,
+            **kw,
+        )
+
+
+
+TTS_PROVIDERS = ("auto", "edge", "espeak", "audio-dir")
+
+
+DEFAULT_ESPEAK_SPEED = 142
+
+
+def _parse_espeak_speed(rate: str = "+0%", speed: Optional[int] = None) -> int:
+    """Resolve espeak-ng WPM speed from explicit speed or percentage rate string (default 142)."""
+    if speed is not None:
+        return max(80, min(300, int(speed)))
+    m = re.match(r"^\s*([+-]?\d+(?:\.\d+)?)\s*%\s*$", str(rate or ""))
+    if m:
+        pct = float(m.group(1))
+        return max(80, min(300, int(round(DEFAULT_ESPEAK_SPEED * (1.0 + pct / 100.0)))))
+    return DEFAULT_ESPEAK_SPEED
+
+
+def estimate_weighted_word_timings(
+    text: str,
+    duration: float,
+    clean_captions: bool = True,
+) -> List[Dict[str, Any]]:
+    """Build character- and punctuation-weighted word timings across duration."""
+    raw = re.sub(r"[\u064B-\u065F\u0670]", "", str(text or "").strip()) if clean_captions else str(text or "").strip()
+    words = [w for w in raw.split() if w and re.search(r"[\w\u0600-\u06FF]", w)]
+    if not words:
+        return []
+    total_dur = max(0.2, float(duration or 0.0))
+    weights: List[float] = []
+    for w in words:
+        core = re.sub(r"[^\w\u0600-\u06FF]", "", w)
+        wt = max(2.0, float(len(core)))
+        if w.endswith((",", "،", ";", "؛", ":")):
+            wt += 2.5
+        elif w.endswith((".", "?", "؟", "!")):
+            wt += 4.0
+        weights.append(wt)
+    total_w = sum(weights) or float(len(words))
+    pad = 0.04 if total_dur > 0.4 else 0.0
+    span = max(0.1, total_dur - 2.0 * pad)
+    cur = pad
+    timings: List[Dict[str, Any]] = []
+    for idx, (w, wt) in enumerate(zip(words, weights)):
+        seg = span * (wt / total_w)
+        nxt = (total_dur - pad) if idx == len(words) - 1 else (cur + seg)
+        timings.append({"word": w, "start": round(cur, 3), "end": round(max(cur + 0.02, nxt), 3)})
+        cur = nxt
+    return timings
+
+
+def _synthesize_espeak(
+    text: str,
+    output_audio: str,
+    voice: Optional[str] = None,
+    rate: str = "+0%",
+    speed: Optional[int] = None,
+    clean_captions: bool = True,
+) -> Dict[str, Any]:
+    """Synthesize speech locally using espeak-ng or espeak (loud failure if absent)."""
+    import sys
+
+    binary = shutil.which("espeak-ng") or shutil.which("espeak")
+    if not binary:
+        msg = "espeak-ng / espeak binary not found on PATH (no silent fallback permitted)"
+        sys.stderr.write(f"[AgentCut WARNING] {msg}\n")
+        return {
+            "error": msg,
+            "code": "TTS_PROVIDER_UNAVAILABLE",
+            "tts_mode": "failed",
+            "provider": "espeak",
+            "fallback": False,
+            "fallback_reason": "espeak_not_installed",
+        }
+    abs_audio = os.path.abspath(output_audio)
+    os.makedirs(os.path.dirname(abs_audio), exist_ok=True)
+    lang = "ar" if is_arabic(text) else "en"
+    wpm = _parse_espeak_speed(rate=rate, speed=speed)
+    wav_tmp = abs_audio if abs_audio.lower().endswith(".wav") else abs_audio + ".tmp.wav"
+    cmd = [binary, "-v", lang, "-s", str(wpm), "-w", wav_tmp, text.strip()]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    if proc.returncode != 0 or not os.path.isfile(wav_tmp):
+        msg = f"espeak synthesis failed: {proc.stderr.strip() or 'non-zero exit'}"
+        sys.stderr.write(f"[AgentCut WARNING] {msg}\n")
+        return {
+            "error": msg,
+            "code": "TTS_PROVIDER_FAILED",
+            "tts_mode": "failed",
+            "provider": "espeak",
+            "fallback": False,
+            "fallback_reason": msg,
+        }
+    if wav_tmp != abs_audio:
+        conv = subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-i", wav_tmp, "-ac", "2", abs_audio],
+            capture_output=True, text=True, timeout=60,
+        )
+        try:
+            os.unlink(wav_tmp)
+        except OSError:
+            pass
+        if conv.returncode != 0 or not os.path.isfile(abs_audio):
+            return {
+                "error": f"espeak ffmpeg convert failed: {conv.stderr.strip()}",
+                "code": "TTS_PROVIDER_FAILED",
+                "tts_mode": "failed",
+                "provider": "espeak",
+                "fallback": False,
+                "fallback_reason": "ffmpeg_convert_failed",
+            }
+    dur = _probe_audio_duration(abs_audio)
+    return {
+        "audio": abs_audio,
+        "audio_path": abs_audio,
+        "duration": dur,
+        "voice": voice or lang,
+        "tts_mode": "espeak",
+        "provider": "espeak",
+        "espeak_speed": wpm,
+        "fallback": False,
+        "fallback_reason": None,
+        "word_timings": estimate_weighted_word_timings(text, dur, clean_captions=clean_captions),
+    }
+
+
+def import_scene_audio(
+    audio_dir: str,
+    scene_id: str,
+    scene_index: int,
+    output_dir: str,
+) -> Dict[str, Any]:
+    """Import a pre-recorded scene audio file (.wav/.mp3/.m4a/.ogg) from `audio_dir`."""
+    import sys
+
+    if not audio_dir or not os.path.isdir(audio_dir):
+        msg = f"audio-dir not found: {audio_dir!r}"
+        sys.stderr.write(f"[AgentCut WARNING] {msg}\n")
+        return {
+            "error": msg,
+            "code": "AUDIO_DIR_NOT_FOUND",
+            "tts_mode": "failed",
+            "provider": "audio-dir",
+            "fallback": False,
+            "fallback_reason": "audio_dir_not_found",
+        }
+    candidates = []
+    for stem in (scene_id, f"s{scene_index}", f"scene_{scene_index}", str(scene_index)):
+        for ext in (".wav", ".mp3", ".m4a", ".ogg", ".flac"):
+            candidates.append(os.path.join(audio_dir, stem + ext))
+    found = next((p for p in candidates if os.path.isfile(p)), None)
+    if not found:
+        msg = f"Missing audio file for scene {scene_id!r} in {audio_dir!r} (expected e.g. {scene_id}.wav)"
+        sys.stderr.write(f"[AgentCut WARNING] {msg}\n")
+        return {
+            "error": msg,
+            "code": "MISSING_AUDIO_DIR_FILE",
+            "tts_mode": "failed",
+            "provider": "audio-dir",
+            "fallback": False,
+            "fallback_reason": f"missing_{scene_id}_audio",
+        }
+    os.makedirs(output_dir, exist_ok=True)
+    ext = os.path.splitext(found)[1].lower()
+    dest = os.path.abspath(os.path.join(output_dir, f"{scene_id}{ext}"))
+    if os.path.abspath(found) != dest:
+        shutil.copy2(found, dest)
+    dur = _probe_audio_duration(dest)
+    if dur <= 0:
+        msg = f"Imported audio file for {scene_id!r} is unreadable or zero-duration: {found}"
+        sys.stderr.write(f"[AgentCut WARNING] {msg}\n")
+        return {
+            "error": msg,
+            "code": "INVALID_AUDIO_FILE",
+            "tts_mode": "failed",
+            "provider": "audio-dir",
+            "fallback": False,
+            "fallback_reason": "invalid_audio_duration",
+        }
+    return {
+        "audio": dest,
+        "audio_path": dest,
+        "source_audio": os.path.abspath(found),
+        "duration": dur,
+        "voice": "pre-recorded",
+        "tts_mode": "audio_dir",
+        "provider": "audio-dir",
+        "fallback": False,
+        "fallback_reason": None,
+        "word_timings": [],
+    }
+
+
+
+def _auto_fallback(
+    text: str,
+    output_audio: str,
+    output_srt: Optional[str] = None,
+    voice: Optional[str] = None,
+    clean_captions: bool = True,
+    fallback_reason: str = "edge_tts_unavailable",
+    rate: str = "+0%",
+) -> Dict[str, Any]:
+    """Auto-mode fallback chain: try local espeak-ng/espeak real speech first,
+    then fall back to procedural offline tone only if espeak is absent or fails."""
+    if shutil.which("espeak-ng") or shutil.which("espeak"):
+        es_res = _synthesize_espeak(text, output_audio, voice=voice, rate=rate, clean_captions=clean_captions)
+        if not es_res.get("error") and es_res.get("audio_path") and os.path.isfile(es_res["audio_path"]):
+            dur = float(es_res.get("duration") or 0.0)
+            if output_srt:
+                abs_srt = os.path.abspath(output_srt)
+                os.makedirs(os.path.dirname(abs_srt), exist_ok=True)
+                caption_txt = re.sub(r"[\u064B-\u065F\u0670]", "", text.strip()) if clean_captions else text.strip()
+                with open(abs_srt, "w", encoding="utf-8") as fh:
+                    fh.write(f"1\n{_format_srt_time(0.0)} --> {_format_srt_time(max(0.5, dur))}\n{caption_txt}\n")
+                es_res["srt"] = abs_srt
+            es_res["tts_mode"] = "espeak_fallback"
+            es_res["fallback"] = True
+            es_res["fallback_reason"] = fallback_reason or "edge_tts_unavailable"
+            return es_res
+    return _synthesize_offline_fallback(
+        text,
+        output_audio,
+        output_srt,
+        voice,
+        clean_captions=clean_captions,
+        fallback_reason=fallback_reason or "edge_tts_unavailable",
+    )
 
 
 def synthesize_speech(
@@ -371,17 +670,56 @@ def synthesize_speech(
     volume: str = "+0%",
     pitch: str = "+0Hz",
     clean_captions: bool = True,
+    strict: bool = False,
+    provider: str = "auto",
+    audio_dir: Optional[str] = None,
+    scene_id: Optional[str] = None,
+    scene_index: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Synchronous speech synthesis from text to audio (and optional SRT captions).
-    
+
     clean_captions=True strips Arabic diacritics (tashkeel) from on-screen subtitles and
     karaoke word timings for clean viewing, while the audio is synthesized with full tashkeel.
+    When strict=True, returns an error dict instead of silently falling back to offline sine audio.
     """
     if not isinstance(text, str) or not text.strip():
         raise ValueError("Text to synthesize cannot be empty.")
 
+    prov = str(provider or "auto").strip().lower()
+    if prov not in TTS_PROVIDERS:
+        return {
+            "error": f"Unknown TTS provider {prov!r}; choose from {', '.join(TTS_PROVIDERS)}",
+            "code": "UNKNOWN_TTS_PROVIDER",
+            "tts_mode": "failed",
+            "fallback": False,
+            "fallback_reason": "unknown_provider",
+        }
+    if prov == "audio-dir" or (prov == "auto" and audio_dir):
+        sid = scene_id or os.path.splitext(os.path.basename(output_audio))[0]
+        sidx = int(scene_index) if scene_index is not None else 1
+        return import_scene_audio(audio_dir or "", sid, sidx, os.path.dirname(os.path.abspath(output_audio)))
+    if prov == "espeak":
+        return _synthesize_espeak(text, output_audio, voice=voice, rate=rate, clean_captions=clean_captions)
+
+    use_auto_chain = (prov == "auto")
+    fb_fn = _auto_fallback if use_auto_chain else _synthesize_offline_fallback
+
     if not _HAS_EDGE_TTS or edge_tts is None:
-        return _synthesize_offline_fallback(text, output_audio, output_srt, voice, clean_captions=clean_captions)
+        if strict:
+            return {
+                "error": "edge-tts is not installed (--strict-tts forbids offline fallback)",
+                "code": "STRICT_TTS_FAILED",
+                "tts_mode": "failed",
+                "fallback": False,
+                "fallback_reason": "edge_tts_not_installed",
+            }
+        kw = {"rate": rate} if fb_fn is _auto_fallback else {}
+        return fb_fn(
+            text, output_audio, output_srt, voice,
+            clean_captions=clean_captions,
+            fallback_reason="edge_tts_not_installed",
+            **kw,
+        )
 
     try:
         return asyncio.run(
@@ -394,10 +732,27 @@ def synthesize_speech(
                 volume=volume,
                 pitch=pitch,
                 clean_captions=clean_captions,
+                strict=strict,
+                prefer_espeak_fallback=use_auto_chain,
             )
         )
-    except Exception:
-        return _synthesize_offline_fallback(text, output_audio, output_srt, voice, clean_captions=clean_captions)
+    except Exception as exc:
+        reason = f"{type(exc).__name__}: {exc}"
+        if strict:
+            return {
+                "error": f"edge-tts failed ({reason}) and --strict-tts forbids offline fallback",
+                "code": "STRICT_TTS_FAILED",
+                "tts_mode": "failed",
+                "fallback": False,
+                "fallback_reason": reason,
+            }
+        kw = {"rate": rate} if fb_fn is _auto_fallback else {}
+        return fb_fn(
+            text, output_audio, output_srt, voice,
+            clean_captions=clean_captions,
+            fallback_reason=reason,
+            **kw,
+        )
 
 
 async def _list_voices_async(language_prefix: Optional[str] = None) -> List[Dict[str, str]]:

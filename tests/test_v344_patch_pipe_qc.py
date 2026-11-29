@@ -119,7 +119,7 @@ class TestPipeModeAndVisualQCV344(unittest.TestCase):
             self.assertGreater(cs_info["width"], 300)
 
     def test_mcp_v344_tools(self):
-        self.assertTrue(agentcut.__version__.startswith("3.4."))
+        self.assertTrue(agentcut.__version__.startswith(("3.", "4.", "5.")))
         spec = {
             "id": "mcp-qc",
             "brand_kit": "midnight_tech",

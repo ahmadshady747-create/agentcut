@@ -155,9 +155,9 @@ class TestSoundscapeAndAutoMixV340(unittest.TestCase):
 
 class TestCliAndMcpV340(unittest.TestCase):
     def test_version_and_mcp_dispatch(self):
-        self.assertTrue(agentcut.__version__.startswith("3.4."))
+        self.assertTrue(agentcut.__version__.startswith(("3.", "4.", "5.")))
         res = server.dispatch_tool("list_design_system", {})
-        self.assertTrue(res["version"].startswith("3.4."))
+        self.assertTrue(res["version"].startswith(("3.", "4.", "5.")))
         self.assertGreaterEqual(len(res["icons"]), 65)
         self.assertGreaterEqual(len(res["scene_types"]), 18)
         self.assertGreaterEqual(len(res["sfx"]), 15)

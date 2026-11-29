@@ -154,7 +154,7 @@ class TestSoundscapeAndAudioAuditV341(unittest.TestCase):
             self.assertIn("input_tp", audit)
 
     def test_mcp_and_cli_v341(self):
-        self.assertTrue(agentcut.__version__.startswith("3.4."))
+        self.assertTrue(agentcut.__version__.startswith(("3.", "4.", "5.")))
         with tempfile.TemporaryDirectory() as tmp:
             wav = os.path.join(tmp, "sample.wav")
             _write_pulsed_wav(wav, 1.6)

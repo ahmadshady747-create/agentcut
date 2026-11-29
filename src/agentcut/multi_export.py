@@ -15,6 +15,7 @@ from __future__ import annotations
 import copy
 import html as _html
 import os
+import shutil
 import tempfile
 from typing import Any
 
@@ -201,15 +202,18 @@ def render_thumbnail_png(
     width, height, fmt_cls = resolve_dimensions(tmp_spec)
     html = render_thumbnail_html(applied, format_name=format_name, embed_font=True)
     tmp = tempfile.mkdtemp(prefix="agentcut-thumb-")
-    html_path = os.path.join(tmp, "thumbnail.html")
-    with open(html_path, "w", encoding="utf-8") as fh:
-        fh.write(html)
-    os.makedirs(os.path.dirname(os.path.abspath(output_png)), exist_ok=True)
-    ok_c, info = capture_single_frame(
-        html_path, 0.0, output_png, width=width, height=height, scale=scale
-    )
-    if not ok_c:
-        return False, info
+    try:
+        html_path = os.path.join(tmp, "thumbnail.html")
+        with open(html_path, "w", encoding="utf-8") as fh:
+            fh.write(html)
+        os.makedirs(os.path.dirname(os.path.abspath(output_png)), exist_ok=True)
+        ok_c, info = capture_single_frame(
+            html_path, 0.0, output_png, width=width, height=height, scale=scale
+        )
+        if not ok_c:
+            return False, info
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     return True, {
         "output": output_png,
         "format": fmt_cls,

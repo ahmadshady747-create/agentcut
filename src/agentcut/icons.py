@@ -797,6 +797,45 @@ ICONS: dict[str, str] = {
         '<line x1="14" y1="8" x2="14" y2="56" stroke="var(--ink)" stroke-width="3.5" stroke-linecap="round"/>'
         '<path d="M14 10 Q28 6 36 12 T54 12 V34 Q40 38 32 32 T14 34 Z" fill="var(--accent)" '
         'stroke="var(--ink)" stroke-width="3" stroke-linejoin="round" class="svg-wave"/>'),
+    "train": (
+        '<line x1="12" y1="56" x2="52" y2="56" stroke="var(--ink)" stroke-width="3" stroke-linecap="round"/>'
+        '<line x1="20" y1="48" x2="14" y2="56" stroke="var(--ink)" stroke-width="3" stroke-linecap="round"/>'
+        '<line x1="44" y1="48" x2="50" y2="56" stroke="var(--ink)" stroke-width="3" stroke-linecap="round"/>'
+        '<g class="svg-rise">'
+        '<rect x="16" y="10" width="32" height="38" rx="10" fill="var(--card)" stroke="var(--ink)" stroke-width="3"/>'
+        '<rect x="21" y="16" width="22" height="14" rx="4" fill="var(--blue)" stroke="var(--ink)" stroke-width="2.5"/>'
+        '<rect x="18" y="34" width="28" height="5" rx="2" fill="var(--accent)"/>'
+        '<circle cx="23" cy="43" r="2.8" fill="var(--marker)" stroke="var(--ink)" stroke-width="2"/>'
+        '<circle cx="41" cy="43" r="2.8" fill="var(--marker)" stroke="var(--ink)" stroke-width="2"/>'
+        '</g>'
+    ),
+    "bridge": (
+        '<line x1="6" y1="42" x2="58" y2="42" stroke="var(--ink)" stroke-width="3.5" stroke-linecap="round"/>'
+        '<line x1="18" y1="14" x2="18" y2="50" stroke="var(--ink)" stroke-width="3.5" stroke-linecap="round"/>'
+        '<line x1="46" y1="14" x2="46" y2="50" stroke="var(--ink)" stroke-width="3.5" stroke-linecap="round"/>'
+        '<path d="M6 34 Q18 14 18 14 Q32 34 46 14 Q46 14 58 34" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/>'
+        '<line x1="25" y1="27" x2="25" y2="42" stroke="var(--ink)" stroke-width="2"/>'
+        '<line x1="32" y1="30" x2="32" y2="42" stroke="var(--ink)" stroke-width="2"/>'
+        '<line x1="39" y1="27" x2="39" y2="42" stroke="var(--ink)" stroke-width="2"/>'
+        '<g class="svg-wave"><path d="M10 53 Q20 49 32 53 T54 53" fill="none" stroke="var(--blue)" stroke-width="3" stroke-linecap="round"/></g>'
+    ),
+    "plane": (
+        '<g class="svg-rise">'
+        '<path d="M32 8 C35 8 37 12 37 18 L37 26 L56 36 L56 42 L37 36 L37 47 L44 52 L44 56 L32 53 L20 56 L20 52 L27 47 L27 36 L8 42 L8 36 L27 26 L27 18 C27 12 29 8 32 8 Z" '
+        'fill="var(--card)" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round"/>'
+        '<circle cx="32" cy="18" r="3" fill="var(--blue)" stroke="var(--ink)" stroke-width="2"/>'
+        '<line x1="32" y1="25" x2="32" y2="44" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/>'
+        '</g>'
+    ),
+    "headphones": (
+        '<path d="M14 36 V30 C14 19 22 12 32 12 C42 12 50 19 50 30 V36" fill="none" stroke="var(--ink)" stroke-width="4" stroke-linecap="round"/>'
+        '<g class="svg-pulse">'
+        '<rect x="10" y="32" width="11" height="20" rx="5" fill="var(--blue)" stroke="var(--ink)" stroke-width="3"/>'
+        '<rect x="43" y="32" width="11" height="20" rx="5" fill="var(--accent)" stroke="var(--ink)" stroke-width="3"/>'
+        '</g>'
+        '<path d="M26 42 Q32 37 38 42" fill="none" stroke="var(--marker)" stroke-width="3" stroke-linecap="round"/>'
+    ),
+
 }
 
 

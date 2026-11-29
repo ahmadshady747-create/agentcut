@@ -1,6 +1,6 @@
-"""AgentCut v3.4.6: complete browser-rendered Arabic & English video engine (FFmpeg strictly for encoding & audio)."""
+"""AgentCut v5.4.0: complete browser-rendered Arabic & English video engine (FFmpeg strictly for encoding & audio)."""
 
-__version__ = "3.4.6"
+__version__ = "5.48.0"
 
 from .beat_sync import (
     compute_rms_envelope,
@@ -27,7 +27,11 @@ from .browser_render import (
     audit_audio_mix,
     build_loudnorm_filter,
     encode_frames,
+    concat_scene_clips,
+    capture_frame_cdp,
+    split_frame_chunks,
     encode_png_stream_pipe,
+    encode_frame_stream_pipe,
     get_fast_scratch_dir,
     capture_frames,
     capture_single_frame,
@@ -44,7 +48,7 @@ from .charts import (
     build_donut_chart_svg,
     build_grouped_bars_svg,
 )
-from .director_browser import script_to_spec
+from .director_browser import detect_language, script_to_spec
 from .icons import (
     ICONS,
     ILLUSTRATIONS,
@@ -111,6 +115,67 @@ from .visual_qc import (
     audit_html_motion_continuity,
     audit_rendered_frames,
     render_contact_sheet,
+    DOM_INSPECT_JS,
+    analyze_dom_measurements,
+    inspect_dom_layout,
+    auto_heal_spec,
 )
 from .script_polisher import clean_spoken_text, generate_srt_for_scene, polish_script_scenes
 from .skills_registry import list_agentcut_skills, get_agentcut_skill, export_agentcut_skills
+
+from .editorial_media import (
+    EDITORIAL_LOOKS,
+    list_editorial_looks,
+    build_scene_backdrop_html,
+    build_annotations_html,
+    build_source_ribbon_html,
+    MAP_REGIONS,
+    list_map_regions,
+    build_news_clipping_html,
+    build_social_post_html,
+    build_broll_overlay_html,
+    build_map_svg,
+    build_document_zoom_html,
+    build_pdf_highlight_zoom_html,
+    build_evidence_board_html,
+    build_media_split_wipe_html,
+    build_chat_evidence_html,
+    build_person_spotlight_html,
+    build_person_pip_html,
+)
+
+from .geo_maps import (
+    BUILTIN_GEOJSON,
+    WORLD_CITIES,
+    list_geojson_countries,
+    resolve_country_code,
+    resolve_city_coords,
+    load_external_geojson,
+    project_mercator,
+    project_lonlat,
+    build_geojson_map_svg,
+)
+from .media_resolver import (
+    file_to_data_uri,
+    rasterize_pdf_page,
+    search_wikimedia_image,
+    resolve_spec_media,
+)
+
+from .autopilot import autopilot_produce, build_publish_metadata, export_spec_srt, normalize_srt_cues
+from .otio import export_otio_timeline
+from .youtube_publisher import extract_youtube_metadata_from_brief, publish_video_to_youtube
+
+from .plugins import (
+    register_custom_brand_kit,
+    register_custom_icon,
+    register_scene_template,
+    get_plugin,
+    unregister_plugin,
+    list_plugins,
+    load_plugins_from_dir,
+)
+from .bundle import export_project_bundle, import_project_bundle, inspect_project_bundle
+from .batch import load_batch_jobs, batch_produce
+
+from .tts import TTS_PROVIDERS, import_scene_audio

@@ -75,7 +75,7 @@ class TestFrameTimes(unittest.TestCase):
 class TestLoudness(unittest.TestCase):
     def test_build_filter_from_measured(self):
         filt = browser_render.build_loudnorm_filter({
-            "input_i": "-20.0", "input_tp": "-3.0",
+            "input_i": "-20.0", "input_tp": "-8.0",
             "input_lra": "5.0", "input_thresh": "-35.0",
             "target_offset": "6.0"}, target=-14.0)
         self.assertIn("loudnorm=I=-14.0", filt)

@@ -118,7 +118,7 @@ def build_line_chart_svg(
             f'<g class="chart-dot" data-delay="{delay}">'
             f'<circle cx="{x}" cy="{y}" r="8" fill="var(--card)" '
             f'stroke="{color_var}" stroke-width="4"/>'
-            f'<text x="{x}" y="{y - 16}" font-size="20" font-weight="900" '
+            f'<text x="{x}" y="{y - 16}" font-size="20" font-weight="900" direction="ltr" unicode-bidi="isolate" '
             'text-anchor="middle" fill="var(--ink)">'
             f"{_esc(val_txt)}</text>"
             f'<text x="{x}" y="{base_y + 32}" font-size="19" font-weight="700" '
@@ -198,6 +198,9 @@ def build_donut_chart_svg(
     num_digits = "".join(ch for ch in c_val if ch.isdigit() or ch == ".") or str(first_pct)
     suf = "%" if "%" in c_val else ""
 
+    seg_labels_norm = {str(s.get("label", "")).strip() for s in segs}
+    show_center_lbl = bool(c_lbl and c_lbl.strip() not in seg_labels_norm)
+
     return (
         '<div class="donut-layout">'
         f'<div class="donut-ring-wrap"><svg class="vector-chart chart-donut-svg" '
@@ -208,8 +211,8 @@ def build_donut_chart_svg(
         + '<div class="donut-center">'
         + f'<div class="donut-center-val bigstat" data-target="{_attr(num_digits)}" '
           f'data-dec="0" data-pre="" data-suf="{_attr(suf)}">{_esc(c_val)}</div>'
-        + (f'<div class="donut-center-lbl">{_esc(c_lbl)}</div>' if c_lbl else "")
         + "</div></div>"
+        + (f'<div class="donut-center-lbl">{_esc(c_lbl)}</div>' if show_center_lbl else "")
         + '<div class="donut-legend">' + "".join(legend_html) + "</div></div>"
     )
 
@@ -218,6 +221,7 @@ def build_grouped_bars_svg(
     chart: dict[str, Any],
     width: int = 560,
     height: int = 310,
+    rtl: bool = True,
 ) -> str:
     """Build a deterministic SVG grouped vertical bar chart.
 
@@ -257,11 +261,13 @@ def build_grouped_bars_svg(
         m = max(1, len(g_vals))
         bar_w = min(44.0, (group_w * 0.68) / m)
         total_bw = bar_w * m + 8 * (m - 1)
-        gx_start = pad_l + gi * group_w + (group_w - total_bw) / 2.0
+        slot_g = (n_g - 1 - gi) if rtl else gi
+        gx_start = pad_l + slot_g * group_w + (group_w - total_bw) / 2.0
 
         for bi, val in enumerate(g_vals):
             target_h = round(plot_h * min(1.0, max(0.0, val / v_max)), 2)
-            bx = round(gx_start + bi * (bar_w + 8), 2)
+            slot_b = (m - 1 - bi) if rtl else bi
+            bx = round(gx_start + slot_b * (bar_w + 8), 2)
             c_var = _resolve_color(g_cols[bi % len(g_cols)])
             delay = round(0.15 + gi * 0.14 + bi * 0.08, 3)
             val_txt = f"{int(val) if val == int(val) else round(val, 1)}{unit}"
@@ -270,14 +276,15 @@ def build_grouped_bars_svg(
                 f'<rect class="gbar-rect" x="{bx}" y="{base_y}" '
                 f'width="{round(bar_w, 1)}" height="0" rx="6" '
                 f'fill="{c_var}" stroke="var(--ink)" stroke-width="2.4" '
-                f'data-basey="{base_y}" data-th="{target_h}" data-delay="{delay}"/>'
+                f'data-basey="{base_y}" data-th="{target_h}" data-delay="{delay}" '
+                f'data-gidx="{gi}" data-gcnt="{n_g}"/>'
                 f'<text class="gbar-val" x="{round(bx + bar_w / 2, 1)}" '
                 f'y="{round(base_y - target_h - 10, 1)}" font-size="18" '
-                'font-weight="900" text-anchor="middle" fill="var(--ink)" '
-                f'data-delay="{delay}">{_esc(val_txt)}</text></g>'
+                'font-weight="900" direction="ltr" unicode-bidi="isolate" text-anchor="middle" fill="var(--ink)" '
+                f'data-delay="{delay}" data-gidx="{gi}" data-gcnt="{n_g}">{_esc(val_txt)}</text></g>'
             )
 
-        gx_mid = round(pad_l + (gi + 0.5) * group_w, 1)
+        gx_mid = round(pad_l + (slot_g + 0.5) * group_w, 1)
         bars_svg.append(
             f'<text x="{gx_mid}" y="{base_y + 32}" font-size="20" '
             'font-weight="800" text-anchor="middle" fill="var(--ink)">'

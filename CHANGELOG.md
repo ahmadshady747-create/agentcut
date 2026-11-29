@@ -1,7 +1,450 @@
-## [3.4.6] - 2026-11-27 — Patch: Conclusion Title, Exact Frame Count & First-Frame Cover
-- Fixed `_scene_conclusion` in `flat_reels.py` silently dropping the scene `title` field: the conclusion template now renders the title (when present) above the card, like every other template.
-- Fixed the encoder dropping trailing frames: `encode_frames` and `encode_png_stream_pipe` in `browser_render.py` now cap the output at the exact video duration (`-t <n_frames/fps>`) instead of `-shortest`, which let an audio mix a hair shorter than the video (sample rounding) truncate the output (750 scheduled frames → 747). Reproduced with a synthetic 750-frame encode (`-shortest` → 749, `-t` → 750) before fixing.
-- First scene now opens fully formed in `window.setTime(t)`: the scene transition and `.anim` entrance fades are bypassed when `sc.start === 0`, so frame 0 (the video cover) shows the title, card, badge, and first caption instead of an empty fade-in.
+## [5.48.0] - 2026-11-29 (Round 60 — Production Release Freeze)
+- **Closed `callout` Icon-Less Guard (`director_browser.py`)**: Added `"callout"` to the icon-less `used_icons` guard so hidden callout icons never steal an icon needed by a subsequent visible scene; updated legacy assertions in `test_v5160` and `test_v5220` to verify visible icons cleanly.
+- **14-Template Production Smoke Suite (`tests/test_v5480_production_freeze_all_templates_smoke.py`)**: Added a unified end-to-end smoke test verifying automatic activation and deterministic HTML/SVG generation (zero `@keyframes`/`transition:`/`animation:`) across all 14 live-verified templates (`map_spotlight`, `chart_donut`, `comparison`, `layers`, `cycle`, `checklist`, `funnel`, `matrix_2x2`, `chart_line`, `chart_bars`, `split`, `process`, `callout`, and `timeline`) plus `preflight.doctor_environment` and `preflight.check_audio_dir`.
+- **Production Readiness Handoff (Real/Cloned Voice Publishing)**:
+  1. Place recorded/cloned scene audio files (`s1.mp3`/`s1.wav` .. `sN.mp3`/`sN.wav`) in a folder (e.g. `voice_take/`).
+  2. Run `preflight.doctor_environment(audio_dir="voice_take", scene_ids=["s1", ...])` to confirm `ok=True`, zero missing scenes, and zero 0-byte files.
+  3. Render with `--audio-dir voice_take` (100% deterministic `window.setTime(t)` browser frames + `-14 LUFS` FFmpeg mix, never speeding up voice audio).
+- **Round 60 Closing Sample**: Verified Sports Commentary tactical breakdown (free-kick Magnus curve) and formally closed the 60-round iterative development loop.
+
+## [5.47.0] - 2026-11-29 (Round 59)
+- **Automatic `callout` Pull-Quote / Golden-Rule Template (`director_browser.py`)**: Added automatic `callout` activation for middle scenes containing a quoted rule (`«...»`) or golden-rule lead-in (`القاعدة الذهبية`/`المبدأ الذهبي`/`تقول القاعدة` + `:`), cleanly extracting `quote` (without outer guillemets) and `author` (lead-in attribution), and added `"callout"` to icon-less `used_icons` guard.
+- **Real/Cloned-Voice `audio_dir` Preflight Hardening (`preflight.py`)**: Added `check_audio_dir(audio_dir, scene_ids)` and wired optional `audio_dir`/`scene_ids` into `doctor_environment(...)` to validate directory existence, match scene audio files (`s1..sN`/`1..N` across `.wav/.mp3/.m4a/.ogg`), and flag missing scenes or empty 0-byte files before rendering.
+- **Tests (`tests/test_v5470_callout_audio_dir_preflight_thirds.py`)**: Verify live `callout` activation on Round 59 Rule of Thirds S2, all 4 `preflight.check_audio_dir` cases (valid, missing scene, 0-byte file, missing dir), and full titles/unique visible icons/clean compound tags.
+
+## [5.46.0] - 2026-11-29 (Round 58)
+- **Navigation Terms in `compass` (`director_browser.py`)**: Added `"بوصلة"`/`"البوصلة"`/`"ملاحة"`/`"الملاحة"` to `compass` so Bird Migration Compass S4 picks `compass` instead of fallback `camera`.
+- **Automatic Colon-Aware `process` Template & Lead-In Sync (`director_browser.py` / `flat_reels.py`)**: Added automatic `process` activation for explicit step sequences (`ثلاث خطوات`/`أربع خطوات`/`خطوات` + `:` + `ثم`/comma items), extracting clean numbered steps after `:` without lead-in pollution, added `"process"` to icon-less `used_icons` guard, and added `'.step'` to `_leadSels` for dynamic `data-lead-ratio` sync.
+- **Tests (`tests/test_v5460_compass_process_first_aid.py`)**: Verify Bird Migration S4 -> `compass`, live `process` activation with 3 clean steps & lead-in sync on Round 58 First-Aid Protocol S2, and full titles/unique visible icons/clean compound tags.
+
+## [5.45.0] - 2026-11-29 (Round 57)
+- **RTL Ordering & Narration-Synced Group Reveal for `chart_bars` (`charts.py` / `flat_reels.py`)**: Rendered Arabic grouped bar charts right-to-left (`rtl=True`, so group 0 appears on the far right and series 0 on the right inside each group matching the RTL legend) and synced `.gbar-rect` / `.gbar-val` growth per `data-gidx` to `_barLead` + `scProg`.
+- **Automatic Colon-Aware `split` Template (`director_browser.py` / `flat_reels.py`)**: Added automatic `split` activation for pillar/factor scenes (`ركائز`/`عناصر`/`محاور`/`عوامل` + `:` + comma-separated items), extracting clean bullets without leading `و` and syncing `.split-item` highlight to `data-lead-ratio`.
+- **Tests (`tests/test_v5450_bars_rtl_sync_split_migration.py`)**: Verify RTL x-coordinates & narration-synced bar growth on Battery Performance, live `split` activation with 3 clean pillars on Round 57 Bird Migration Compass S2, and full titles/unique icons/clean compound tags.
+
+## [5.44.0] - 2026-11-29 (Round 56)
+- **Narration-Synced `chart_line`, Caption `و + digit` Spacing & Exact `الفعائل` Guard (`flat_reels.py`, `captions.py`, `autopilot.py`)**: Synced `.chart-line-path`, `.chart-area`, and `.chart-dot` reveal to `_leadRatio` + `scProg` so trend curves draw progressively with spoken years; inserted display space between Arabic conjunction `و`/`ف` and an immediately following digit in `render_caption_html` (`و40` -> `و 40`) to prevent visual `40g` artifacts; tightened `فعائل` guard in `_is_arabic_adj_agreement` to exact `len == 7` and `noun_a[4:6] == "ائ"` so `الطائر_السريع` is allowed while `الحرائق_المستمر` stays blocked.
+- **Automatic Colon-Aware `chart_bars` Template (`director_browser.py`)**: Added automatic `chart_bars` activation (ahead of `chart_donut`) for two-series grouped bar comparisons (`بالأعمدة` + `X مقابل Y` items after `:`), extracting series names, grouped values, and unit cleanly.
+- **Tests (`tests/test_v5440_line_sync_waw_num_bars_battery.py`)**: Verify `chart_line` narration sync, `و 40` caption spacing, `الطائر_السريع` allowed / `الحرائق_المستمر` blocked, live `chart_bars` activation on Round 56 Battery Performance S2, and full titles/unique visible icons/clean compound tags.
+
+## [5.43.0] - 2026-11-29 (Round 55)
+- **Dynamic Per-Scene `data-lead-ratio` Sync (`flat_reels.py`)**: Replaced the hardcoded `0.22` offset with a dynamic per-scene `data-lead-ratio` computed from the colon (`:`) word position in each scene's narration (`0.304` for Eisenhower Matrix, `0.286` for Water Purification, `0.000` for scenes without `:`), keeping stage highlights aligned across all multi-stage templates.
+- **Icon Precision & `فعائل` Broken-Plural Tag Guard (`director_browser.py` / `autopilot.py`)**: Expanded `target` (`تركيز`/`تركيزك`/`أولويات`) and added `chart` (`تضاعف`/`إنجاز`/`إنجازك`/`منحنى`/`نمو`) so Eisenhower Matrix S3 picks `target` and S4 picks `chart`; blocked `فعائل` broken plurals (`الحرائق`...) from pairing with masculine non-`ة` adjectives in `_is_arabic_adj_agreement` (removing `الحرائق_المستمر`).
+- **Automatic `chart_line` Trend-Curve Template (`director_browser.py`)**: Added automatic `chart_line` activation for numeric year-value trend curves (`منحنى`/`هبط`/`ارتفع` + 3+ `(value, year)` pairs), extracting exact `{label, value}` points and currency/percent unit for deterministic SVG line rendering.
+- **Tests (`tests/test_v5430_dynamic_lead_faail_line_solar.py`)**: Verify dynamic `data-lead-ratio` on Matrix & Water, Matrix S3 `target` / S4 `chart` / no `الحرائق_المستمر`, live `chart_line` activation on Round 55 Solar Cost Curve S2, and full titles/unique visible icons/clean compound tags.
+
+## [5.42.0] - 2026-11-29 (Round 54)
+- **Lead-In Narration Sync for Multi-Stage Templates (`flat_reels.py`)**: Added a 22% lead-in progress offset for colon-introduced multi-stage templates (`.funnel-stage`, `.layer-row`, `.cycle-node`, `.matrix-cell`) so active-stage highlighting stays aligned with spoken stage captions rather than advancing ~1 stage early.
+- **Icon Precision & Singular Masculine Tag Guard (`director_browser.py` / `autopilot.py`)**: Added `"سلامة"`/`"السلامة"` to `shield` and singular `"طبقة"` to `layers` (Water Purification S3 -> `layers`, S4 -> `shield`); guarded common singular masculine nouns (`الماء`, `الهواء`, `الضوء`, ...) against pairing with feminine `"ة"` adjectives in `_is_arabic_adj_agreement` (removing `الماء_الصافية` while preserving broken-plural pairs like `المياه_المالحة` and `الرمال_الثقيلة`).
+- **Automatic Colon-Aware `matrix_2x2` Template (`director_browser.py`)**: Added automatic `matrix_2x2` activation for 2×2 matrix scenes (`مصفوفة`/`أربع خانات`/`أربعة أرباع`) with colon + 4 comma-separated quadrants, stripping leading `"و"` safely on subsequent items (`خانة 1`..`خانة 4`).
+- **Tests (`tests/test_v5420_funnel_sync_shield_matrix_eisenhower.py`)**: Verify lead-in sync JS, Water Purification S3 `layers` / S4 `shield` / no `الماء_الصافية`, live `matrix_2x2` activation on Round 54 Eisenhower Matrix S2, and full titles/unique visible icons/clean compound tags.
+
+## [5.41.0] - 2026-11-29 (Round 53)
+- **3-Letter Stem Leading `و`/`ف` Tag Stripping (`autopilot.py`)**: Lowered the `و`/`ف` prefix stripping threshold to `len >= 4` (stem `>= 3`) while protecting 4-letter root-`و`/`ف` nouns (`وقت`, `وصف`, `وزن`, `وسط`, `وضع`, `وجه`, `ورق`, `وطن`, `فصل`, `فحص`, `فهم`, `فرع`, `فكر`, ...) in `_ar_root_wf`, turning `واسم_النطاق` into `اسم_النطاق` without corrupting root words.
+- **Automatic Colon-Aware `funnel` Template (`director_browser.py`)**: Added automatic `funnel` activation for progressive filtration/purification scenes (`تتصفّى`/`تُصفّى`/`قمع`/`عبر أربع مراحل`) with colon + `ثم`/comma stages, extracting clean stage dicts with `value=""` so zero fabricated percentage numbers appear, and added `funnel` to the icon-less `used_icons` guard.
+- **Tests (`tests/test_v5410_waw_tri_tags_funnel_water.py`)**: Verify `اسم_النطاق` (no `واسم_النطاق`) + root-`و` preservation, live `funnel` activation with 4 physical stages and zero fake percentages on Round 53 Water Purification S2, and full titles/unique visible icons/clean compound tags.
+
+## [5.40.0] - 2026-11-29 (Round 52)
+- **Icon Precision & Icon-Less Template Guard (`director_browser.py`)**: Narrowed generic `"رحلة"` in `rocket` to explicit flight/space phrases (`"رحلة فضائية"`/`"رحلة جوية"`/`"رحلة إلى القمر"`); added `"ملايين السنين"` to `hourglass`; added volcanic/magma terms (`"بركان"`/`"براكين"`/`"صهارة"`/`"حمم"`/`"تنصهر"`) to `flame`; skipped consuming `used_icons` for icon-less visual templates (`cycle`, `layers`, `map_spotlight`, `chart_donut`, `timeline`, `checklist`) so Rock Cycle S1 picks `hourglass` and S3 picks `flame` while preserving `globe` on S4.
+- **Automatic Colon-Aware `checklist` Template (`director_browser.py`)**: Added automatic `checklist` activation when middle scenes use audit/verification cues (`افحص`/`تحقق من`/`تأكد من`) followed by `:` and comma-separated items, extracting clean checklist items after `:` without lead-in pollution.
+- **Tests (`tests/test_v5400_flame_hourglass_checklist_phishing.py`)**: Verify Rock Cycle S1 (`hourglass`), S3 (`flame`), S4 (`globe`), live `checklist` activation with 3 clean items on Round 52 Phishing Audit S2, and full titles/unique icons/clean compound tags.
+
+## [5.39.0] - 2026-11-29 (Round 51)
+- **Icon Precision Fixes (`director_browser.py`)**: Replaced generic `"حديث"` in `chat_bubble` with `"محادثة"`/`"الحديث"` so `"حديثة"` (modern) no longer triggers `chat_bubble`; expanded `map_pin` with `"شوارع"`/`"طريق"`/`"طرق"`; narrowed generic `"سطح"` in `thermometer` to thermal phrases (`"أسطح المباني"`/`"سطح ساخن"`) and added `"أمطار"` to `rain` and `"مياه"` to `droplet` (Roman Road S1 now `map_pin`, S3 now `droplet`/`rain`).
+- **Automatic Colon-Aware `cycle` Template & Symmetric 3-Node Layout (`director_browser.py` / `flat_reels.py`)**: Added automatic `cycle` activation for closed-loop scenes with colon/comma/`ثم` stages, extracting full stage text after `:` without lead-in pollution, and added a balanced 3-node triangle layout in `_scene_cycle` so 3-stage cycles never overlap `.cycle-center`.
+- **Tests (`tests/test_v5390_icons_rain_cycle_rock_loop.py`)**: Verify Roman Road S1 (`map_pin`) & S3 (`rain`/`droplet`), live `cycle` activation with 3 clean nodes on Round 51 Rock Cycle S2, and full titles/unique icons/clean compound tags.
+
+## [5.38.0] - 2026-11-29 (Round 50)
+- **Narrowed `" دقيقة"` in `clock` & Expanded `microscope` (`director_browser.py`)**: Replaced generic `" دقيقة"` in `clock` with explicit temporal phrases (`كل دقيقة`, `خلال دقيقة`, `بعد دقيقة`, `في دقيقة`, `نصف دقيقة`, `ربع دقيقة`, `دقيقة واحدة`, keeping `دقائق`) and added chemistry/reaction terms (`كيمياء`, `كيميائية`, `كيميائي`, `تفاعل`, `تفاعلات`) to `microscope`, turning Round 49 Culinary Chemistry S1 from `clock` to `microscope` while preserving `clock` for explicit time phrases.
+- **Automatic Colon-Aware `layers` Template (`director_browser.py`)**: Added automatic `layers` activation when middle scenes mention explicit layers with colon/comma-separated items, extracting the actual layers after `:` without polluting `طبقة 1` with the lead-in sentence.
+- **Tests (`tests/test_v5380_clock_daqiqa_layers_roman_road.py`)**: Verify Culinary Chemistry S1 `microscope` + explicit temporal `clock` preservation, live `layers` activation on Round 50 Roman Road S2 with the 3 physical layers, and full titles/unique icons/clean compound tags.
+
+## [5.37.0] - 2026-11-29 (Round 49)
+- **Clean `chart_donut` Center Hole (`charts.py`)**: Keep `.donut-center` strictly for `center_value` (`50%`) so labels never collide with the donut ring stroke; omit duplicate `center_label` when it already appears in the legend pills, and render any distinct custom `center_label` cleanly below the ring above the legend.
+- **Word-Safe `comparison` Panel Splitting (`director_browser.py`)**: Split contrast clauses cleanly on `مقابل`/`بينما` without mid-word `[:42]` truncation, trim panel bodies at word boundaries without repeating the panel title, pick a distinct topical icon for the second panel, and set contrast separator `≠`.
+- **Tests (`tests/test_v5370_donut_center_comparison_kitchen.py`)**: Verify clean `chart_donut` hole without duplicate label collision, live `comparison` activation & word-safe panel splitting on Round 49 Culinary Chemistry sample, and full titles/unique icons/clean compound tags.
+
+## [5.36.0] - 2026-11-29 (Round 48)
+- **Refined built-in GeoJSON coastlines for `TUR`, `EGY`, and `CHN` (`geo_maps.py`)**: Upgraded `TUR` (31 vertices), `EGY` (37 vertices), and `CHN` (38 vertices) alongside `ITA` (46 total vertices across mainland, Sicily, Sardinia) for sharper, immediately recognizable silhouettes with negligible size overhead.
+- **Clean `chart_donut` slice labels & word-safe `center_label` (`director_browser.py`)**: Extracted each donut slice's label from the phrase following its percentage when present (so `"بين 50% للضروريات الأساسية"` labels the slice `"للضروريات الأساسية"` instead of `"تتوزع الميزانية المتوازنة"`) and replaced raw `[:18]` mid-word truncation on `center_label` with `_short_title(..., 3)`.
+- **Personal budget allocation verification & tests (`tests/test_v5360_refined_geojson_donut_budget.py`)**: Verified refined GeoJSON vertex counts and live `chart_donut` rendering on the Round 48 50%/30%/20% budget sample.
+
+## [5.35.0] - 2026-11-29 (Round 47)
+- **Narrowed `"قاعدة"` in `database` & expanded `scale` for judgment/decision terms (`director_browser.py`)**: Replaced broad `"قاعدة"` in `database` with `"قاعدة بيانات"` / `"قواعد بيانات"` and added `احكم`, `قرار`, `خيار`, `قيمة`, `قيمته` to `scale`, upgrading Round 46 Sunk Cost Fallacy Scene 4 from `database` to `scale`.
+- **Expanded city & sunset icons (`director_browser.py`)**: Added `غروب`/`sunset` to `sun` and `سوق`/`السوق`/`أزقة`/`bazaar`/`market` to `map_pin`.
+- **One-day city itinerary verification & tests (`tests/test_v5350_database_qaida_scale_itinerary.py`)**: Verified Round 46 Scene 4 `scale` regression, single-country `map_spotlight` (`TUR`, no route arcs), and the Round 47 Istanbul one-day itinerary sample.
+
+## [5.34.0] - 2026-11-29 (Round 46)
+- **Offset country labels with halo & directional route arrowheads in `map_spotlight` (`geo_maps.py`)**: Offset highlighted country labels below route stops (`cy + 20`) with a white `paint-order:stroke` halo rendered above route arcs, and added `<marker id="edRouteArrow">` directional arrowheads on multi-country route paths.
+- **Word-boundary guard for `"قطار"` (`director_browser.py`)**: Extended the Arabic word-boundary check in `_first_keyword_pos` to `"قطار"`, preventing `"أقطار"` (diameters) from matching `train` and upgrading Round 45 Scale Paradox Scene 3 from `train` to `rocket`.
+- **Cognitive bias sample verification & tests (`tests/test_v5340_map_label_offset_arrow_qitar_bias.py`)**: Verified Round 44 map label offset + route arrowheads, Round 45 Scale Paradox Scene 3 `rocket` regression, and Round 46 Sunk Cost Fallacy sample.
+
+## [5.33.0] - 2026-11-29 (Round 45)
+- **Word-boundary & text-order country detection (`director_browser.py`)**: Updated `_detect_countries` to enforce Arabic/Latin word boundaries (preventing `"المحيط الهندي"` from falsely matching India `IND`) and sort detected countries by narrative order of appearance (`['CHN', 'EGY', 'ITA']`, label `"الصين · مصر · إيطاليا"`).
+- **Multi-country bounding box & dashed route arc in `map_spotlight` (`geo_maps.py`)**: Multi-country `map_spotlight` scenes now frame all mentioned countries and draw dashed SVG route arcs (`map-route-arc`) with station stops (`map-route-stop`) connecting country centroids in narrative order while keeping single-country focus unchanged.
+- **Scale paradox verification & tests (`tests/test_v5330_country_bounds_map_route_scale_paradox.py`)**: Verified Round 44 supply-chain regression (`['CHN', 'EGY', 'ITA']`, no `IND`, route SVG) and Round 45 Earth-Moon planetary scale paradox sample.
+
+## [5.32.0] - 2026-11-29 (Round 44)
+- **Removed generic narrative `"سر"` from `bulb` (`director_browser.py`)**: Prevented narrative openers like `"سرّ هذا اللون..."` from overriding concrete biological/scientific subjects (`الطحالب` -> `leaf`), upgrading Round 43 Lake Hillier Scene 2 from `bulb` to `leaf`.
+- **Live `map_spotlight` verification on global supply-chain sample (`tests/test_v5320_bulb_sirr_map_spotlight_supply_chain.py`)**: Verified `map_spotlight` activation on Scene 2 with `countries=['CHN', 'EGY', 'ITA']`, `focus_country='CHN'`, complete titles, and clean compound Arabic tags alongside the Lake Hillier Scene 2 `leaf` regression.
+
+## [5.31.0] - 2026-11-29 (Round 43)
+- **Expanded `camera` and `brain` icon triggers (`director_browser.py`)**: Added `صورة`, `فوتوغرافية`, `لقطة`, `photo`, `photograph` to `camera`, and `ذاكرة`, `ذكرى`, `ذكريات` to `brain`, upgrading Round 42 Analogy scenes 2 and 4 from `bulb`/`sparkles` to `brain`/`camera`; guarded `" دقيقة"` in `clock` so definite adjective `"الدقيقة"` (`الطحالب الدقيقة`) does not hijack `leaf`.
+- **Excluded temporal/spatial adverbs from compound tag heads (`autopilot.py`)**: Added `أثناء`, `خلال`, `طوال`, `لدى`, `نحو`, `تجاه`, `عبر`, `حول`, `داخل`, `خارج`, `قرب`, `وسط` to `_AR_TAG_STOPWORDS`, replacing `أثناء_النوم` with `النوم_العميق`.
+- **Geographic natural wonder verification & tests (`tests/test_v5310_camera_brain_adverb_tags_geo_wonder.py`)**: Verified Round 42 Analogy regression (`brain`, `camera`, `النوم_العميق`) and Round 43 Lake Hillier (Australia) geographic natural wonder sample.
+
+## [5.30.0] - 2026-11-29 (Round 42)
+- **Preserved icon budget on hidden-icon scenes (`director_browser.py`)**: `statistic` and `callout` scenes no longer consume `used_icons`, so an icon matched on a statistic/quote scene (e.g. `smartphone` on 1973) remains available for later icon-displaying scenes (e.g. 2007).
+- **Subject-priority guard on `_direct_reserve_rules` (`director_browser.py`)**: Direct icon reservation (`book`, `camera`, `coffee`, `eye`) now skips tail mentions in the second half of a sentence when an earlier topical subject leads the sentence, upgrading Round 41 Timeline Scene 4 (2007) from `book` to `smartphone`.
+- **Extended scientific analogy verification & tests (`tests/test_v5300_icon_budget_reserve_analogy.py`)**: Verified Round 41 Timeline Scene 4 `smartphone` regression, hidden-icon budget preservation, and the Round 42 human-memory-as-living-library analogy sample.
+
+## [5.29.0] - 2026-11-29 (Round 41)
+- **Narrowed `microscope` `"تجربة"` trigger to scientific/lab contexts (`director_browser.py`)**: Replaced broad `"تجربة"` in `microscope` with explicit scientific phrases (`تجربة علمية`, `تجربة مخبرية`, `تجارب علمية`), so practical-experience scenes such as `"تولد من التجربة والتعاون"` map to `handshake` instead of `microscope`.
+- **Expanded telecom & messaging icon triggers (`director_browser.py`)**: Added `مكالمة`/`مكالمات`/`الصوت البشري` to `headphones`, `رسالة نصية`/`رسائل`/`تواصل` to `chat_bubble`, and `محمول`/`الهاتف الذكي`/`لمس` to `smartphone`.
+- **Chronological multi-year timeline verification & tests (`tests/test_v5290_microscope_disambig_timeline_milestones.py`)**: Verified Round 40 Open Letter Scene 4 `handshake` regression, explicit scientific `microscope` retention, and the Round 41 1876–2007 phone evolution timeline sample.
+
+## [5.28.0] - 2026-11-29 (Round 40)
+- **Disambiguated `robot` icon triggers (`director_browser.py`)**: Replaced generic `"نموذج"` and `"وكيل"` in `robot` with explicit AI/robotics terms (`ذكاء اصطناعي`, `روبوت`, `نموذج ذكي`, `نموذج لغوي`, `وكيل ذكي`, `AI`, `robot`, `robots`), preventing non-AI phrases such as `"النموذج الهجين"` from picking a robot icon.
+- **Expanded `clock` plurals & `handshake` teamwork terms (`director_browser.py`)**: Added Arabic time plurals (`ساعات`, `دقائق`, `ثوان`, `ثواني`) to `clock` and teamwork/meeting terms (`اللقاء`, `لقاء`, `الشركات`, `فريق`, `تعاون`) to `handshake`, upgrading Round 39 debate scenes 2 and 4 to `clock` and `handshake`.
+- **Open-letter mentor sample verification & tests (`tests/test_v5280_robot_disambig_debate_open_letter.py`)**: Verified Round 39 debate regression (`clock` & `handshake`), explicit AI `robot` retention, and the Round 40 open-letter sample.
+
+## [5.27.0] - 2026-11-29 (Round 39)
+- **Expanded `book`, `scroll`, and `globe` for language, history & geography (`director_browser.py`)**: Added `أصل كلمة`, `الكلمة`, `لغة`, `معجم`, `قاموس`, `لفظ`, `اللفظ`, `ترجمة`, `ترجم` to `book`; `العصور الوسطى`, `العصور`, `اللاتينية`, `حضارة` to `scroll`; and `أوروبا`, `آسيا`, `أفريقيا`, `قارة` to `globe`, giving etymology scenes topical icons (`book` and `scroll`/`globe`) instead of generic fallbacks.
+- **Proactive offline-speech warning in `agentcut doctor` (`preflight.py`)**: Added explicit `speech_warning`, `speech_install_hint`, and top-level `warnings` when `offline_speech_ready` is False so missing `espeak-ng` is caught before rendering falls back to sine tones.
+- **Two-sided mini-debate verification & tests (`tests/test_v5270_etymology_icons_doctor_debate.py`)**: Verified Round 38 etymology icon regression (`book` + `scroll`/`globe`), `doctor` proactive speech warning, and the Round 39 remote vs. office work mini-debate sample.
+
+## [5.26.0] - 2026-11-29 (Round 38)
+- **Arabic word-boundary guard for short icon keywords + expanded space & measurement icons (`director_browser.py`)**: Required Arabic word boundaries (with optional `ال`/`و`/`ف`/`ب`/`ل`/`ك` prefixes) for `<=3`-char Arabic icon keywords in `_first_keyword_pos`, eliminating substring collisions such as `دم` matching `يستخدم` (`vessel`) and `أرق` matching `الأرقام` (`sleep_zzz`); expanded `rocket` (`مسبار`, `المريخ`, `المدار`, `فضائية`, `مركبة`) and `scale` (`وحدات القياس`, `القياس`, `قياس`).
+- **Raised Arabic comma-sentence title ceiling (`director_browser.py`)**: Extended `_short_title` full-sentence preservation from 18 words / 118 chars to 22 words / 140 chars so 19–20 word Arabic sentences stay intact without comma truncation or truncated card bodies.
+- **Expanded Form I/V/VIII feminine past-tense verb filter & tests (`autopilot.py`, `tests/test_v5260_short_icon_bounds_title_ceiling_etymology.py`)**: Added `خسر/خسرت`, `فشل/فشلت`, `نجح/نجحت`, `بلغ/بلغت`, `سقط/سقطت`, `فتح/فتحت`, `انتقل/انتقلت`, `ترجم/ترجمت`, etc. to `_AR_PAST_VERBS`, eliminating `خسرت_المهمة` and `انتقلت_الأرقام`, verified on the Round 38 Etymology Spotlight ("صفر / Zero") and Round 37 Post-Mortem regression.
+
+## [5.25.0] - 2026-11-29 (Round 37)
+- **Tightened `muscle` keywords & expanded `wave` (`director_browser.py`)**: Removed overly broad `"حركة"` and `"قوة"` from `muscle` (keeping explicit muscular terms `عضلات`/`عضلة`/`ارتجاف`/`تمارين`/`muscle`) and added `"المد والجزر"`, `"موج"`, and `"تيارات بحرية"` to `wave`, so tidal scenes map cleanly to `wave`.
+- **Balanced single-stat card styling (`flat_reels.py`)**: Added `.art-card.art-card-stat-only` for `statistic` scenes showing a single large metric with no subtitle label or bar rows (`width:auto; min-width:380px; max-width:620px; padding:34px 56px` + landscape parity), matching the compact visual balance of icon-only cards.
+- **Engineering post-mortem verification & tests (`tests/test_v5250_wave_muscle_stat_card_postmortem.py`)**: Verified Round 36 tidal `wave` icon regression, `.art-card-stat-only` HTML/CSS rendering, and the Round 37 Mars Climate Orbiter 1999 engineering post-mortem sample.
+
+## [5.24.0] - 2026-11-29 (Round 36)
+- **Resolved natural Moon vs. satellite icon conflict (`director_browser.py`)**: Restricted `satellite` Arabic triggers to artificial-satellite phrasing (`قمر صناعي`, `أقمار صناعية`, `صناعية`, `اتصالات`) so natural `القمر`/`قمر` cleanly matches the `moon` icon.
+- **Counterfactual Form VIII & Form V past-tense verb filter (`autopilot.py`)**: Extended `_AR_PAST_VERBS` and `_AR_PAST_VERB_RE` with Form VIII (`افتعل/افتعلت`, e.g. `اختفى/اختفت`, `انخفضت`, `اضطربت`) and Form V (`تفعّل/تفعّلت`, e.g. `توقّف/توقّفت`, `تغيّر/تغيّرت`, `تقلّبت`) while protecting `اء` masdars, eliminating verb-noun tag leaks such as `اختفى_القمر` and `توقف_المد`.
+- **Full Arabic titles on single-percentage `statistic` scenes & tests (`director_browser.py`, `tests/test_v5240_whatif_moon_past_verbs_stat_titles.py`)**: Preserved the 15-word Arabic title ceiling when a scene contains only a single percentage (`len(pct_list_pre) <= 1`), verified on the Round 36 "What If?" thought experiment sample.
+
+## [5.23.0] - 2026-11-29 (Round 35)
+- **Balanced icon-only card styling (`flat_reels.py`)**: Added `.art-card.art-card-icon-only` styling for `intro`, `concept`, and `conclusion` scenes that carry no card body text (when the title carries the full sentence), scaling up the icon halo by ~18% (`206px -> 244px`, SVG `scale(1.18)`) and tightening card width/vertical padding for crisp visual balance.
+- **Expanded masculine Arabic adjective agreement (`autopilot.py`)**: Extended `_is_arabic_adj_agreement` with missing `فعيل` endings (`يط`, `يب`, `يف`, `يز`, `ين` — e.g. `الجزيء_البسيط`, `الهواء_النظيف`, `الضوء_الخفيف`), lifting short Arabic scripts above the 3-compound threshold without singleton fallback.
+- **Critical product review verification & tests (`tests/test_v5230_icon_card_balance_adj_review.py`)**: Verified icon-only card HTML/CSS, Round 34 riddle regression (`الجزيء_البسيط`, zero singletons), and Round 35 e-ink reader review & verdict sample.
+
+## [5.22.0] - 2026-11-29 (Round 34)
+- **Comma-safe full Arabic titles & non-truncated card bodies (`director_browser.py`)**: Updated `_short_title` to keep complete Arabic sentences across commas and colons when within the 18-word / 118-char ceiling, and updated `_secondary_body` to avoid repeating or truncating clauses already covered by the scene title.
+- **Default speaker-prefix stripping for dialogue TTS & captions (`director_browser.py`)**: Dialogue scripts now keep speaker prefixes (e.g. `التلميذ:`, `المعلم:`) in scene titles while stripping them from `sc["text"]` so TTS narration and karaoke captions flow naturally without reading role labels aloud.
+- **Expanded Arabic past-tense verb filter (`autopilot.py`)**: Added sisters of `كان` and common hollow/defective past verbs (`دام/دامت`, `صار/صارت`, `زال/زالت`, `بات/باتت`, `ظل/ظلت`, `كان/كانت`, `بقي/بقيت`, `عاد/عادت`, `عرفت`, etc.) to `_AR_PAST_VERBS` and guarded them from the 4-char `فاعل` exemption, eliminating `دامت_الإجابات` and `صارت_الحياة`.
+- **Multi-line riddle/quiz scene preservation & tests (`tests/test_v5220_comma_titles_past_verbs_riddle.py`)**: Preserved explicit multi-line complete sentences (3–12 lines) in `_split_script_segments` and verified Round 34 interactive science riddle + Round 33 dialogue regression.
+
+## [5.21.0] - 2026-11-29
+
+### Added
+- **Speaker-turn dialogue support (`director_browser.py`):** `_split_script_segments` detects multi-line speaker-turn dialogues (`التلميذ: ...` / `المعلم: ...`) so each turn stays an independent scene, and `_short_title` preserves the speaker prefix + full dialogue line instead of stopping at `:`.
+- **Round 33 regression suite (`tests/test_v5210_captions_punct_dialogue_tags.py`):** Verifies removal of standalone `—`/`–`/`|`/`...` separators from caption timings & chunks, masculine adjective filtering + `الدرب_الطويل` compound pairing on the Round 32 poem, and 4-scene speaker-turn dialogue splitting with full titles and topic icons (`smartphone`, `brain`, `book`, `clock`).
+
+### Fixed
+- **Non-spoken separator filtering in karaoke captions (`tts.py`, `captions.py`):** Filtered standalone punctuation-only tokens (`—`, `–`, `|`, `...`) from `estimate_weighted_word_timings` and `balance_caption_chunks` so hemistich dashes never appear as highlighted words in captions.
+- **Masculine generic adjectives & active-participle guard in Arabic tags (`autopilot.py`):** Added masculine generic adjectives (`الطويل`, `الكبير`, `القديم`, `الجديد`, etc.) to `_AR_GENERIC_ADJS` and exempted 4-char `فاعل` active participles (`سائر`, `كاتب`, `طالب`) from `_is_arabic_verb` so `الدرب_الطويل` pairs cleanly as one compound tag.
+
+## [5.20.0] - 2026-11-29
+
+### Added
+- **Arabic poetry couplet support (`director_browser.py`):** `_split_script_segments` detects multi-line hemistich couplets (`صدر — عجز`) and keeps each verse as one intact scene, `_short_title` preserves both hemistichs without cutting at `—`, and `_first_keyword_pos` strips Arabic diacritics so vowelled poetry matches icons accurately.
+- **Round 32 regression suite (`tests/test_v5200_moon_stomach_poetry.py`):** Covers `moon` for dim light/night (guarding `sun` on «الإضاءة الخافتة»), `stomach` for digestion/stomach scenes, and 4-couplet Arabic poetry splitting with intact hemistich titles and `wave`/`moon`/`sun` icons.
+
+### Changed
+- **Dim-light `moon` and digestion `stomach` icon mappings (`director_browser.py`):** Mapped dim light/darkness/night terms (`خافتة`, `مظلمة`, `ظلام`, `قمر`, `والليل`, `سكون`) to `moon` while suppressing `sun` on dim-light phrases, and mapped `معدة`/`هضم`/`غذاء` to `stomach`.
+
+## [5.19.0] - 2026-11-29
+
+### Added
+- **Round 31 regression suite (`tests/test_v5190_ar_waw_indef_and_scroll_icons.py`):** Verifies indefinite `وـ`/`فـ` conjunction stripping in Arabic Idafa tags (`مراجعة_المصادر`, `تنشيط_التركيز`, `إبعاد_الشاشة`), root-`و`/`ف` noun protection (`وقاية_العين`), `scroll` icon selection for papyrus/manuscripts (`لفائف البردي`) instead of `thermometer`, and explicit `بارد` (`الماء البارد`) matching.
+
+### Fixed
+- **Indefinite `وـ`/`فـ` conjunction stripping in Arabic tags (`autopilot.py`):** Extended `_extract_clean_arabic_tags` to strip leading `وـ`/`فـ` from indefinite Arabic nouns/masdars (`>= 5` chars) in Idafa with a definite `الـ` noun while protecting root-`و`/`ف` nouns (`وقاية`, `وزارة`, `وكالة`, `وثيقة`, `فكرة`, `فرصة`, etc.), producing clean `مراجعة_المصادر` and `تنشيط_التركيز`.
+- **Eliminated `"برد"` substring false match on papyrus (`director_browser.py`):** Replaced bare `"برد"` in `thermometer` with explicit cold forms (`البرد`, `بارد`, `باردة`, `برودة`) and added `"بردي"`, `"لفائف"`, `"رقوق"`, `"مخطوطة"` to `scroll` so Essay Scene 2 gets `scroll` instead of `thermometer`.
+
+## [5.18.0] - 2026-11-29
+
+### Added
+- **Round 30 regression suite (`tests/test_v5180_morph_lam_longform_icons.py`):** Verifies the general morphological `لـ` stripping rule (`كتابة_الحسابات`, `قراءة_النصوص`, `حفظ_المعرفة`, `حماية_البيئة`, `دعم_الطلاب`, while protecting root-`ل` nouns like `لندن`/`ليلة`/`لغة`), `hourglass` & `chat_bubble` icon selection on temporal/dialogue scenes, and 8-scene long-form essay splitting with unique icons and complete titles.
+
+### Changed
+- **General morphological `لـ` preposition stripping (`autopilot.py`):** Replaced the hardcoded `_ar_lam_triliteral` lookup map with a general morphological rule in `_extract_clean_arabic_tags` that strips `لـ` before any non-verb Arabic noun/masdar (`>= 3` chars) in Idafa with a definite `الـ` noun, backed by a compact root-`ل` noun protection set.
+- **Temporal & dialogue icons + cleaner fallback palette (`director_browser.py`):** Added `hourglass` (`أيام`, `غد`, `صبر`, `قرون`, `أجيال`) and `chat_bubble` (`تجيب`, `تتكلم`, `حوار`, `نقاش`, `كلمات`, `صوت`) keyword mappings, replaced `layers` in `_FALLBACK_ICONS` with `star`/`hourglass`, and extended the wide-margin complete-clause title cap to 18 words / 118 chars for long-form documentary sentences.
+
+## [5.17.0] - 2026-11-29
+
+### Added
+- **Round 29 regression suite (`tests/test_v5170_past_verbs_lam_tags.py`):** Verifies Arabic past-tense verb filtering (`وأوضح_البيان`, `أشارت_الإدارة`, `أعلنت_بلدية`), triliteral `لـ` masdar stripping (`لدعم_الطلاب -> دعم_الطلاب` while protecting root `ل` nouns like `لندن`/`ليلة`), `verify_publish_kit` handling of legacy `tts_mode="unknown"` kits (advisory warning by default, explicit failure with `require_speech=True`), and the Round 29 literary quote reflection.
+
+### Fixed
+- **Arabic past-tense verb filtering in tags (`autopilot.py`):** Extended `_is_arabic_verb` with past-tense verb patterns (`أفعل`/`أفعلت`, `استفعل`, `انفعل`, and common news/narrative past verbs with optional `و`/`ف` clitics) so compounds like `وأوضح_البيان` and `أشارت_الإدارة` are filtered cleanly.
+- **Triliteral `لـ` preposition stripping in Arabic Idafa tags (`autopilot.py`):** Stripped `لـ` from 4-char `لـ + triliteral masdar` tokens before definite `الـ` nouns (`لدعم_الطلاب -> دعم_الطلاب`, `لرفع`, `لحفظ`, `لنشر`) while keeping root-`ل` nouns untouched.
+- **Explicit `tts_mode="unknown"` handling in `verify-kit` (`bundle.py`):** Legacy publish kits missing `tts_mode` now report `speech_ok=false` with an advisory warning under default `verify-kit` (passing `ok=true`) and fail explicitly when `--require-speech` is passed.
+
+## [5.16.0] - 2026-11-29
+
+### Added
+- **Loud `tts_mode` logging & speech verification in `verify-kit` (`autopilot.py`, `bundle.py`, `__main__.py`):** Persisted `tts_mode` inside `metadata.json`, added `[AgentCut TTS]` and `[AgentCut AUDIO WARNING]` stderr banners whenever sine-tone `offline_fallback` occurs, and extended `verify_publish_kit` + `agentcut verify-kit --require-speech` to report `tts_mode`/`speech_ok`/`warnings` and fail loudly when real speech is required.
+- **Round 28 regression suite (`tests/test_v5160_tts_speech_audit_and_icons.py`):** Covers zero-duration `edge-tts` fallback routing through `espeak`, `verify_publish_kit` `tts_mode`/`speech_ok`/`--require-speech`, plant-context disambiguation of «عقل النعناع» away from `brain`, Libyan Scene 4 (`sparkles`) & Scene 5 (`clock`) icons, and the Arabic public library news brief.
+
+### Fixed
+- **Zero-duration `edge-tts` silent sine-tone bypass (`tts.py`):** Routed the `duration <= 0` branch through `_auto_fallback` (`espeak` before sine tones) and returned its true `tts_mode` instead of silently overwriting audio with sine tones under `edge_tts`.
+- **Botanical vs. cognitive disambiguation & warm secondary icons (`director_browser.py`):** Guarded `brain` from matching plant cuttings («عقل النعناع») in botanical contexts, mapped cuttings/sprouts to `tree`, removed «حوش» from `map_pin`, prioritized explicit time words for `clock` (restoring `clock` on Libyan Scene 5), and mapped warm tea/aroma terms to `sparkles` (giving Libyan Scene 4 `sparkles` instead of `bulb`).
+
+## [5.15.0] - 2026-11-29
+
+### Added
+- **Round 27 regression suite (`tests/test_v5150_ar_preps_priority_icons_reservation.py`):** Verifies prepositional prefix stripping in Arabic compound tags (`النظريات_القديمة`, `اختراع_الكاميرا`, `السماد_العضوي`, `الماء_المعتدل`, `ضمان_التهوية`), restored `coffee` icon on Libyan Scene 2, direct `book` reservation on Ibn al-Haytham's «كتاب المناظر» scene, and clean mint tutorial icons/tags.
+
+### Fixed
+- **Arabic prepositional prefix stripping in tags (`autopilot.py`):** Extended `_extract_clean_arabic_tags` to normalize `بالـ`/`كالـ`/`للـ`/`وبالـ`/`فبالـ` to `الـ` and strip leading `لـ`/`بـ` before indefinite Idafa nouns (while protecting root `ب/ل` nouns like `بجوار`), yielding `النظريات_القديمة` and `اختراع_الكاميرا`.
+- **Subject-priority icon protection & direct-keyword reservation (`director_browser.py`):** Removed `"دكاكين"`/`"محلات"` from `map_pin` and `"رف"` (2-char substring that matched `"رفض"`) from `book`, added `book`/`camera`/`eye` to `_PRIORITY_CUSTOM_ICONS`, and added a pre-reservation pass in `script_to_spec` so explicit scenes like «كتاب المناظر» always keep `book` and Libyan Scene 2 keeps `coffee`.
+
+## [5.14.0] - 2026-11-29
+
+### Added
+- **Round 26 regression suite (`tests/test_v5140_mid_titles_ar_tags_icons.py`):** Verifies full middle-scene Arabic titles on both the Libyan dialect sample (`في الزقاق`, `قبل ما تبدأ زحمة اليوم`, `واحدة وتخلي الصباح يبدأ بهدوء وود`) and the Ibn al-Haytham spotlight, zero stray singletons (`البحث`, `الرفوف`) on the archive script with `>= 3` compounds, and accurate `sun`/`map_pin`/`handshake`/`coffee`/`eye`/`camera`/`book` icon mappings without `"قديم"` hijacking `scroll`.
+
+### Fixed
+- **Full Arabic titles across all non-percentage scenes (`director_browser.py`):** Extended the wide 16-word / 105-char title margin from intro/conclusion to all non-percentage scenes so middle scenes never drop short tails like «في الزقاق» while percentage statistic scenes keep crisp cuts.
+- **Root-cause fix for stray Arabic singleton tags (`autopilot.py`):** Lowered the Pass 2 singleton-fallback threshold in `_extract_clean_arabic_tags` from `< 4` to `< 3` compounds so scripts with 3+ clean compound tags (such as the archive comparison) never emit stray singletons like «البحث» or «الرفوف».
+- **Cleaner `scroll` matching & expanded Arabic icon vocabulary (`director_browser.py`):** Removed generic `"قديم"` from `scroll` (preventing «المدينة القديمة» from mapping to a document icon) and added Arabic keyword mappings for `sun` (morning/dawn), `map_pin` (city/Tripoli/alley), `handshake` (neighbors/people/table), `coffee` (tea/shahi), `eye` (optics/vision), and `camera` (camera obscura/lens).
+
+## [5.13.0] - 2026-11-29
+
+### Added
+- **Round 25 regression suite (`tests/test_v5130_ar_titles_ba_dedup_tags.py`):** Verifies full preservation of the 12-word / 78-char Arabic archive opening title (`سرعة العمل بالكامل`), dangling Arabic verb guard on overlong titles, zero duplicate `ba-title` text inside `before_after` cards, `book` icon selection for cabinets/folders (`خزائن / مجلدات`), conjunction-free Arabic compound tags (`الأرشيف_الرقمي`, excluding `الفرق`/`العمل`), and clean Libyan Arabic dialect script processing.
+
+### Fixed
+- **Full single-clause Arabic titles & dangling verb guard (`director_browser.py`, `flat_reels.py`):** Raised single-clause Arabic title allowance to 16 words / 105 chars on parity with English (paired with automatic `.title-long` scaling and `text-wrap: balance`), and added a guard preventing truncated Arabic headlines from ending mid-predicate on a bare dangling verb.
+- **Deduplicated `before_after` cards & storage/book icons (`director_browser.py`, `flat_reels.py`):** Removed redundant body-prefix repetition from `before_after` card titles (and suppressed duplicate `ba-title` rendering in HTML), and mapped cabinets/folders/shelves (`خزائن`, `مجلدات`, `رفوف`, `مكتبة`) to `book` and rooms/stacks to `layers` so Scene 3 never falls back to `bulb`.
+- **Clean conjunction-free Arabic tags (`autopilot.py`):** Stripped leading `والـ`/`فالـ` conjunction prefixes to `الـ` when building Arabic compound tags (`الأرشيف_الرقمي` instead of `والأرشيف_الرقمي`) and added generic framing nouns (`الفرق`, `العمل`, `اليوم`, `الوقت`) to `_AR_GENERIC_ADJS`.
+
+## [5.12.0] - 2026-11-29
+
+### Added
+- **Round 24 regression suite (`tests/test_v5120_timeline_nofiller_icons_ar_compounds.py`):** Verifies zero occurrences of `"التحول الرئيسي"` in `director_browser.py` and empty return from `_extract_timeline_items` on non-splittable input, non-`sleep_zzz` narrative icon selection on the lighthouse storm scene, clean `before_after`/`comparison` card extraction on the digital-vs-paper archive script, and `الواي_فاي` fixed compound tag extraction eliminating stray singletons `الواي` and `التلفاز`.
+
+### Fixed
+- **Zero remaining generic placeholder text in timeline extraction (`director_browser.py`):** Removed `"التحول الرئيسي"` from `_extract_timeline_items` so non-splittable timeline text returns `[]` and `script_to_spec` falls back cleanly to a script-driven `concept` card.
+- **Accurate Arabic narrative & tech icon selection (`director_browser.py`):** Removed `"ليل"` and `"night"` from `sleep_zzz` and removed `sleep_zzz` from `_PRIORITY_CUSTOM_ICONS` (restricting it to explicit sleep/insomnia terms), and expanded Arabic keyword mappings for `wifi`, `bulb`, `flame`, `anchor`, `wind`, `scroll`, `database`, `cloud`, and `gear`.
+- **Short Arabic fixed compounds in tag extraction (`autopilot.py`):** Added `_AR_FIXED_COMPOUNDS` inside `_extract_clean_arabic_tags` so expressions with a short second token like «الواي فاي» extract cleanly as `الواي_فاي`, raising the Wi-Fi sample to 4 clean compounds and suppressing stray singletons (`الواي`, `التلفاز`).
+
+## [5.11.0] - 2026-11-29
+
+### Added
+- **Round 23 regression suite (`tests/test_v5110_ordinals_nofiller_arabic_tags.py`):** Verifies zero orphan ordinal scenes/titles on the 5-item Arabic Wi-Fi list, complete absence of generic placeholder text across all templates on the lighthouse short story, Arabic verb filtering (including `و/ف/س`-prefixed verbs like `ويضعف_الأمان`), and NBSP compound protection for «الواي فاي».
+
+### Fixed
+- **Orphan ordinal scenes & truncated list titles (`director_browser.py`):** `_split_script_segments` now keeps Arabic and English ordinal prefixes (`أولاً،`..`عاشراً،`, `أخيراً،`, `First,`..`Finally,`) glued to their following clause, `_short_title` skips past leading ordinal+comma prefixes instead of stopping at a bare ordinal, and single-clause Arabic opening titles up to 12 words (`<= 74` chars) remain intact.
+- **Eliminated hardcoded generic template filler (`director_browser.py`):** Removed all canned placeholder strings (`الطبقة الخارجية / المعالجة الداخلية / الأثر المباشر`, `إشارة / معالجة / استجابة / توازن`, `التحول الرئيسي / النتيجة الحالية`) from `layers`, `cycle`, and `process`; scenes without sufficient real script-derived items now cleanly fall back to a script-driven `concept` card.
+- **Arabic verb tag filtering & unbreakable title compounds (`autopilot.py`, `flat_reels.py`):** `_is_arabic_verb` now catches verbs prefixed with `و`/`ف`/`س` (eliminating `ويضعف_الأمان`), and `_protect_title_compounds` binds common multi-word Arabic terms such as «الواي فاي» with a non-breaking space (`\u00A0`) so headlines never split them across lines.
+
+## [5.10.0] - 2026-11-29
+
+### Added
+- **Peak-headroom-aware two-pass loudness normalization (`browser_render.py`):** `build_loudnorm_filter` compares required gain (`target - measured_I`) against available peak headroom (`-1.5 - measured_TP`), keeping `linear=true` when headroom is sufficient and switching automatically to `linear=false` dynamic two-pass normalization when narrow headroom (such as high-crest-factor `espeak-ng` speech near `0 dBTP`) would otherwise prevent integrated loudness from reaching `-14.0 LUFS`.
+- **Round 22 regression suite (`tests/test_v5100_tags_espeak_loudnorm.py`):** Covers inverted/adjective tag rejection (`Slow_Underwater`, `Rance_Tidal`), head `-ing` scientific compound ranking (`Marine_Engineering` above `Shipping_Lanes`), `DEFAULT_ESPEAK_SPEED = 142` with relative `--tts-rate` scaling, and `build_loudnorm_filter` linear vs. dynamic headroom selection.
+
+### Changed
+- **Cleaner English tag extraction & scientific head ranking (`autopilot.py`):** Expanded `_PURE_ADJECTIVES` (adding `underwater`, `tidal`, `coastal`, `lunar`, `solar`, `urban`, `marine`, `steady`, `daily`, etc.), blocked any compound whose second token is a pure adjective (eliminating `Slow_Underwater` and `Rance_Tidal`), and weighted head `-ing` scientific nouns (`*_Engineering`, `*_Farming`) above modifier `-ing` compounds (`Shipping_Lanes`).
+- **Calibrated default `espeak-ng` speaking speed (`tts.py`):** Lowered `DEFAULT_ESPEAK_SPEED` from `155` to `142` WPM so short-word English closing scenes stay comfortably under the `2.4 wps` pace audit ceiling without requiring manual `--tts-rate`, while keeping `--tts-rate` scaling relative to `142` WPM.
+
+## [5.9.0] - 2026-11-28
+### Fixed & Improved
+- **ASCII `?` Sentence Splitting & Cleaner English Tags (`director_browser.py`, `autopilot.py`)**: Added `?` to `_SENT_SPLIT` so single-paragraph English scripts cleanly split the opening question into Scene 1 and percentage statistics into a dedicated Scene 2 (`bars`), and filtered out `bathe`/`bathes` plus pure adjective+adjective pairs (`Crisp_Leafy`, `Safe_Fresh`).
+- **Real `espeak-ng` Version Parsing & Smart `edge-tts` Short-Circuit (`preflight.py`, `autopilot.py`)**: Fixed `doctor_environment` to import `subprocess`/`re` and extract the numeric `espeak_version` (e.g. `1.51`) instead of `"installed"`, and added automatic short-circuiting in `autopilot_produce` so when `edge-tts` fails on Scene 1 in `auto` mode, remaining scenes synthesize directly via `espeak` with a single consolidated warning.
+- **Strict Square-Export Verification (`bundle.py`, `autopilot.py`, `__main__.py`)**: Recorded `include_square` in `metadata.json` and added `--require-square` / `require_square` enforcement to `verify_publish_kit` so missing `square_1x1.mp4` or null `files.square_mp4` fails loudly when a square export is expected.
+
+## [5.8.0] - 2026-11-28
+### Fixed & Improved
+- **Semantic Tag Priority Ranking (`autopilot.py`)**: Ranked extracted English compound tags by scientific/technical priority (elevating `-ing` science nouns like `Membrane_Engineering` and technical/thesis terms above generic descriptive pairs like `Safe_Fresh`) before applying the `max_tags=12` cap.
+- **Early Playwright Preflight & Expanded `doctor` (`preflight.py`, `autopilot.py`)**: Added an immediate `PLAYWRIGHT_MISSING` preflight check at the start of `autopilot_produce` (before TTS synthesis) with an explicit install command, and added `tts_providers` (`edge_tts_installed`, `edge_tts_version`, `espeak_binary`, `espeak_version`, `offline_speech_ready`) to `agentcut doctor`.
+- **Automated Publish-Kit Verification (`bundle.py`, `__main__.py`)**: Added `verify_publish_kit(kit_dir)` and CLI command `agentcut verify-kit <kit_dir>` auditing video duration parity (9:16, 16:9, optional 1:1), overlap-free `subtitles.srt`, `metadata.json` file completeness, and `project.bundle.zip` integrity (`missing_assets == []`).
+
+## [5.7.0] - 2026-11-28
+### Fixed & Improved
+- **CLI & MCP `--tts-rate` Wiring (`__main__.py`, `server.py`)**: Wired `--tts-rate` (default `+0%`, mapping to 155 WPM in `espeak-ng`) into the `autopilot` CLI subcommand and the `autopilot_produce` MCP tool schema.
+- **Accurate `espeak_weighted` Alignment Reporting (`autopilot.py`)**: Split `espeak_aligned_scenes` from `edge_tts_aligned_scenes` and report `alignment_mode: "espeak_weighted"` whenever `espeak` or `espeak_fallback` supplies weighted `.words.json` timings (instead of labeling them as `edge_tts`).
+- **Adaptive Long-Title Sizing & Line Balancing (`flat_reels.py`)**: Added `text-wrap: balance` on `h1.title` and automatically attach `.title-long` (`44px` vertical, `38px` landscape, `41px` square) whenever a scene title exceeds 72 characters, pulling 5-line titles with orphan words into 3–4 balanced lines without altering short titles.
+
+## [5.6.0] - 2026-11-28
+### Fixed & Improved
+- **espeak-Agnostic Round 7 Offline Fallback Test (`tests/test_v470_qa_mcp_batch.py`)**: Isolated `shutil.which` in `test_offline_fallback_reports_mode_and_reason_loudly` so the entire test suite passes with zero failures whether or not `espeak-ng` is installed on the host.
+- **Subject-Priority Icon Selection (`director_browser.py`)**: Upgraded `_pick_icon` to rank matches by earliest position in the sentence (favoring topic/subject nouns over tail destination words like `into deep space`), added thermal/roof keywords (`roof`, `rooftop`, `cooling`, `summer`, `radiative`) to `thermometer`, and preserved priority for custom SVG icons (`train`, `bridge`, `plane`, `headphones`).
+- **Improved Local `espeak-ng` Pacing & Weighted Word Timings (`tts.py`, `autopilot.py`, `__main__.py`)**: Set default `espeak-ng` speed to a comfortable `-s 155` WPM (`DEFAULT_ESPEAK_SPEED = 155`) configurable via `--tts-rate` / `tts_rate`, added character- and punctuation-weighted `estimate_weighted_word_timings` in `_synthesize_espeak`, and persisted `espeak_fallback` word timings to `.words.json` in `autopilot.py`.
+
+## [5.5.0] - 2026-11-28
+### Fixed & Improved
+- **Vertical 9:16 Watermark Clearance (`flat_reels.py`)**: Reserved safe bottom padding on vertical `.scene` (`58px`) and `.caption` (`18px`) with refined `.brand-watermark` (`bottom: 10px; font-size: 17px`) so 2-line highlighted captions never collide with the corner watermark.
+- **Smart English Title Clipping (`director_browser.py`)**: Updated `_short_title` to break cleanly before coordinating second clauses (`, and ...`, `, while ...`, `, but ...`) — eliminating dangling timeline tails like `, and in 2014` — trim `from X% ...` tails on bar scenes, and preserve complete single-clause English titles up to 16 words (`<= 105` chars) so explanatory conclusions are never cut mid-thought before `into ...`.
+- **Real-Speech Auto TTS Fallback Chain (`tts.py`, `autopilot.py`)**: Upgraded `provider="auto"` fallback from `edge -> tone` to `edge -> local espeak-ng/espeak (tts_mode: "espeak_fallback") -> offline tone`, producing real spoken speech behind SSL proxies or offline whenever `espeak-ng`/`espeak` is installed while keeping `--strict-tts` strictly failing on any fallback.
+- **Deeper English Verb & Positional Tag Filtering (`autopilot.py`)**: Expanded `_EN_EXPLAINER_VERBS` (`slash`, `tame`, `turn`/`turns`, `boost`, `deflect`, `suspend`, `nourish`, etc.) and added a positional verb guard for `How/Why do/does <NP> <VERB> <NP>` questions, eliminating verb pairs like `Slash_Jet` and `Tips_Tame` while preserving clean noun compounds.
+
+## [5.4.0] — Round 16: Custom Transport/Audio SVG Icons, Whitelisted `-ing` Science Nouns & Optional 1:1 Square Publish Kit
+
+- **Custom Flat-Editorial SVG Icons (`icons.py`, `director_browser.py`)**: Added 4 dedicated 64×64 SVG icons (`train`, `bridge`, `plane`, `headphones` — expanding catalog to 108 icons) and wired bilingual Arabic/English keyword priority so trains, bridges, planes, and headphones render their own icons instead of borrowing `rocket` or `shield`.
+- **Legitimate `-ing` Science Noun Recall (`autopilot.py`)**: Added `_EN_ING_NOUN_WHITELIST` (`engineering`, `computing`, `lighting`, `cooling`, `heating`, `building`, `manufacturing`, `shipping`, `mapping`, `mining`, `farming`, etc.) restoring compound tags like `Biomimetic_Engineering` and `Quantum_Computing` while keeping participles (`dropping`, `flowing`) blocked.
+- **Optional 1:1 Square Format in Publish Kit (`autopilot.py`, `__main__.py`, `server.py`)**: Added `--include-square` (`include_square=True`) inside `--publish-kit` to render `square_1x1.mp4` (`1080×1080`) with unified `target_duration` and package it into `project.bundle.zip` (`exports/square_1x1.mp4`) and `metadata.json`.
+
+## [5.3.0] — Round 15: Real English Verb/Adverb Tag Filtering & Word-Boundary Icon Matching
+
+- **Real English Verb & Adverb Tag Filtering (`autopilot.py`)**: Added `-ly` adverb blocking (with noun whitelist), non-hyphenated `-ed` / `-ing` participle blocking, auxiliary-triggered contextual verb blocking (`do`/`does`/`can`/`will`/`to`), an explicit scientific/explainer verb lexicon (`repair`, `cut`, `doubles`, `began`, `tested`, etc.), and Arabic-parity singleton cap when >= 4 strong compounds exist.
+- **Word-Boundary Icon Matching (`director_browser.py`)**: Switched ASCII/Latin icon keyword matching in `_pick_icon` to full word boundaries (`\b...\b`), preventing short codes like `AI` from matching inside `repair`, `rain`, `brain`, or `train`; added engineering/materials (`concrete`, `bridge`, `mortar`, `material`) and rail (`train`, `railway`) keywords.
+
+## [5.2.0] — Round 14: True LTR CSS Direction, Hyphen-Safe English Titles & Refined Bilingual Tags
+
+- **True LTR CSS Direction (`flat_reels.py`)**: Added `body.lang-en{direction:ltr}` (overriding `body{direction:rtl}`) plus native LTR timeline and before/after CSS — fixing `?How It Works` -> `How It Works?`, reversed English captions, progress bar fill direction, and stat bar fill direction in one shot.
+- **Hyphen-Safe `_short_title` & ASCII `?` (`director_browser.py`)**: Stopped splitting on intra-word hyphens (`noise-canceling`, `self-driving`) while preserving clause splits on `—`/`–`/` - ` and preserving ASCII `?` at the end of English questions.
+- **Refined Bilingual Tag Extraction (`autopilot.py`)**: Blocked English pronouns, prepositions, verbs, and standalone `-ing` participles (`Around_You`, `Inside_Your`, `Invert_Sound`, `Dropping_Cabin`), and suppressed Arabic standalone generic adjectives (`المدهشة`, `الثمينة`) and singleton padding when strong compound tags already exist.
+
+## [5.1.0] — Round 13: Semantic Arabic Tag Grammar, Full English LTR Parity & Cached A/B Hooks
+
+- **Semantic Arabic Tag Grammar (`autopilot.py`)**: Blocked verb-preceded subject+object pairings (e.g. `النحل_الشكل`), enforced Arabic noun+adjective morphological agreement for definite compounds (`الشكل_السداسي`, `الخلية_الهندسية`), and suppressed redundant standalone singletons already covered in compound tags.
+- **Full English LTR Parity (`director_browser.py`, `flat_reels.py`, `autopilot.py`)**: Added automatic language detection (`auto`/`ar`/`en`), `<html dir="ltr" lang="en">` + `.lang-en` CSS layout, English icon matching, English `from X% ... to Y%` bar extraction, English `timeline`/`before_after` parsing, and clean English noun-phrase tags (`_extract_clean_english_tags`).
+- **Cached A/B Hooks in Publish Kit (`autopilot.py`, `__main__.py`, `server.py`)**: Added `--ab-hooks` inside `--publish-kit` to generate `hook_a_vertical.mp4` and `hook_b_vertical.mp4` (variant Scene 1) while reusing cached Scenes `2..N` via `use_scene_cache=True` (`-c:v copy`).
+
+## [5.0.0] — Round 12: Stable Release — Clause-Scoped Non-Overlapping Tags, Complete 6-File Bundle Exports & Unified Documentation
+
+- **Clause-Scoped Non-Overlapping Arabic Tags & Clean Title Endings (`autopilot.py`, `director_browser.py`)**: Scoped Arabic noun-phrase bigram extraction strictly within each scene and punctuation clause using non-overlapping advancement (`i += 2`) and valid Arabic noun-modifier / idafa grammar (eliminating cross-scene junk like `الميكانيكية_وبفضل` and overlapping pairs like `الذرية_الزمن`); expanded `_DANGLING_PREPS` with `بدل`, `دون`, `بدون`, `غير`, `نحو`, `قرب`, and related words so titles never end on a dangling preposition.
+- **Complete 6-File `exports/` Bundle & Contact Sheet (`bundle.py`, `autopilot.py`)**: Added `extra_exports` parameter to `export_project_bundle` so `project.bundle.zip` inside `--publish-kit` packages all 6 core publish outputs (`vertical_9x16.mp4`, `landscape_16x9.mp4`, `thumbnail.png`/`thumbnail.html`, `subtitles.srt`, `timeline.otio`, `metadata.json`) plus `contact_sheet.png` and all scene audio assets with zero `missing_assets`.
+- **Unified v5.0.0 Documentation (`README.md`)**: Rewrote `README.md` to accurately document all 34 official MCP tools, modern CLI commands (`autopilot`, `--tts-provider audio-dir`, `--strict-tts`, `--with-soundscape`, `--auto-heal`, `--publish-kit`, `visual-qa`, `studio`, `bundle`, `batch`, `plugins`), and the Interactive Timeline Web Studio.
+
+## [4.11.0] — Round 11: Hardening — Zero Temp Leaks, Clean 16:9 Watermark, Clean Arabic Tags & Full-Asset Bundles
+
+- **Zero Temp Leaks (`multi_export.py`)**: Wrapped `render_thumbnail_png` in `try/finally` with `shutil.rmtree(tmp, ignore_errors=True)` eliminating `agentcut-thumb-*` leftovers in `/tmp`.
+- **Clean 16:9 Watermark Layout & DOM Guard (`flat_reels.py`, `visual_qc.py`)**: Adjusted `.fmt-landscape` bottom padding (`42px`) and `.brand-watermark` position (`bottom:8px;left:54px;font-size:16px`) so the watermark sits cleanly below the full-width caption bar; added `watermark_caption_overlap` detection to `DOM_INSPECT_JS` and `analyze_dom_measurements`.
+- **Clean Arabic Metadata Tags (`autopilot.py`)**: Added `_extract_clean_arabic_tags` to filter out raw verbs, bare years, and Arabic stopwords while prioritizing compound Arabic noun phrases (e.g. `الأقمار_الصناعية`, `الألواح_الشمسية`) and topical nouns.
+- **Full-Asset Bundles & Unified Duration (`autopilot.py`, `studio_web.py`)**: `--publish-kit` now exports a self-contained `project.bundle.zip` using `base_dir=proj_dir` (zero `missing_assets`, including all scene narration audio files), passes `target_duration` consistently across vertical/landscape renders, and forwards `base_dir` from Studio UI exports.
+
+## [4.10.0] — Round 10: One-Command Multi-Platform Publish Kit, Real Timeline Events & Studio Bundle Import
+
+- **Director Visual Refinements (`director_browser.py`)**: Extracted actual event text per year in `timeline` scenes even without commas (eliminating generic "مرحلة YYYY" fallbacks); pinned `clock` icon priority for `timeline` scenes and prioritized `sun` for solar keywords above `flame`.
+- **One-Command Multi-Platform Publish Kit (`autopilot.py`, `__main__.py`, `server.py`)**: Added `--publish-kit` flag (CLI & MCP) producing an organized `<stem>_publish_kit/` directory containing `vertical_9x16.mp4`, `landscape_16x9.mp4`, `thumbnail.png` (or `thumbnail.html` fallback), `subtitles.srt`, `timeline.otio`, `spec.json`, and `metadata.json` (title, description, Arabic tags, chapter timestamps).
+- **Studio Bundle Import Round-Trip (`bundle.py`, `studio_web.py`)**: Added `import_project_bundle` and `POST /api/import/bundle` (with Path Traversal & size guards) plus UI «استيراد حزمة ZIP» button to reload exported `.bundle.zip` projects directly into the interactive timeline editor.
+
+## [4.9.0] — Round 9: Multi-Provider TTS + Soundscape Ducking, Rich Director Routing & Studio Bundle Export
+
+- **Multi-Provider TTS & Soundscape (`tts.py`, `autopilot.py`, `__main__.py`, `server.py`)**: Added `--tts-provider` (`auto`, `edge`, `espeak`, `audio-dir`) and `--audio-dir` to import pre-recorded `.wav`/`.mp3` scene narrations directly; unavailable providers (e.g. missing `espeak` or missing scene audio in `audio-dir`) fail loudly with explicit warnings and error codes — never silently falling back to sine tones. Added `--with-soundscape` (ambient music bed with sidechain ducking + auto SFX + post-render `-14 LUFS` audit).
+- **Richer Smart Director Routing & Pre-Render `--auto-heal` (`director_browser.py`, `autopilot.py`)**: Automatically routes geographic scenes to `map_spotlight` (GeoJSON countries), multi-year progression to `timeline`, before/after contrasts to `before_after`, and multi-percentage distributions to `chart_donut`; added `--auto-heal` flag in `autopilot` to repair layout defects before rendering.
+- **Studio Web Enhancements (`studio_web.py`)**: Added `POST /api/export/bundle` (with Path Traversal guard) + UI «تصدير حزمة ZIP» button, and included `srt_preview` directly in `POST /api/export/srt` responses.
+
+## [4.8.0] — Round 8: Overflow-Aware DOM Visual QA Parity, Visual Refinements & Interactive Timeline Studio
+
+- **Overflow-Aware DOM Visual QA & Auto-Heal Parity (`visual_qc.py`)**: `DOM_INSPECT_JS` now captures `overflowX`, `overflowY`, `barCount`, and `titleWordCount`; `analyze_dom_measurements` eliminates false-positive `text_clipping` on `overflow: visible` Cairo typography (`h1.title`, `.bigstat`) and unifies `too_many_bars` (>3) and `title_too_long` (>12 words) across live Chromium DOM and static fallback so `auto_heal_spec` heals both paths cleanly.
+- **Visual Refinements (`director_browser.py`)**: `_short_title` preserves complete 10-word sentences and prevents dangling Arabic prepositions (e.g. "إلى"); added `leaf` icon for plant/leaf keywords prioritized above `trend_up`, and blocked `trend_up` under negated growth ("لا تنمو").
+- **Interactive Timeline Studio (`studio_web.py`)**: Rebuilt the web studio with a proportional visual Scene Timeline supporting HTML5 Drag-and-Drop reordering, a live Scene Inspector (title, text, type, icon, transition, `j_cut`), real-time `window.setTime(t)` scrubber & playback toggle, Visual QA / Auto-Heal / SRT / OTIO / async render actions, and 6 new Path-Traversal-protected API endpoints (`/api/scenes/reorder`, `/api/scene/update`, `/api/qa`, `/api/auto-heal`, `/api/export/srt`, `/api/export/otio`).
+
+## [4.7.0] — Round 7: Loud TTS Diagnostics, Overlap-Free SRT, Flexible Bars, DOM Visual QA + Auto-Heal, Full 34-Tool MCP & Plugins/Bundle/Batch
+
+- **Loud TTS Fallback & `--strict-tts` (`tts.py`, `autopilot.py`, `__main__.py`, `server.py`)**: Eliminated silent fallback to offline sine audio — `synthesize_speech` and `autopilot_produce` now return `tts_mode`, `tts_fallback_scenes`, `tts_fallback_reason`, and emit loud `stderr` warnings; `--strict-tts` aborts cleanly with `STRICT_TTS_FAILED` when `edge-tts` is unavailable; real `edge-tts` `word_timings` are persisted automatically into `.words.json` when Deepgram is not configured.
+- **Overlap-Free SRT Normalization (`autopilot.py`)**: Added sequential `normalize_srt_cues` enforcing `prev_end <= next_start - 10ms` with valid minimum duration even when `j_cut` overlaps scene audio starts.
+- **Flexible `"من X% ... إلى Y%"` Bar Extractor (`director_browser.py`)**: Supports up to 4 descriptive words after each percentage, extracting natural bar labels (e.g. "في الرحيق" / "بعد نضجه") and promoting the final percentage as the primary `bigstat`.
+- **DOM Visual QA & Auto-Heal (`visual_qc.py`)**: Added `DOM_INSPECT_JS` (`getBoundingClientRect()` probe), `analyze_dom_measurements`, `inspect_dom_layout` (live Chromium DOM or static fallback), and `auto_heal_spec` to repair clipping, overflow, and overlap automatically.
+- **Full MCP Toolset (`server.py`)**: Expanded from 23 to **34 official MCP tools** covering script polishing, TTS synthesis/voices, audio alignment, DOM QA/auto-heal, media resolution, GeoJSON countries, plugins, portable project bundles, and batch production.
+- **Plugins, Portable Bundles & Batch Runner (`plugins.py`, `bundle.py`, `batch.py`)**: Added declarative JSON plugin registry, self-contained `.zip` project bundler with SHA-256 manifest, and sequential `batch_produce` runner with `batch_report.json`.
+
+## [4.6.0] - 2026-11-29
+### Added — Round 6 One-Command Autopilot, OpenTimelineIO Exporter, YouTube Publisher & 23 MCP Tools
+- **One-Command Autopilot (`autopilot.py`):** Chained `script_polisher` + `director_browser` + `tts` + `deepgram_align` (with automatic balanced word-timing fallback) + unified `.srt` export (`export_spec_srt`) + optional `.otio` export + fast cached MP4 rendering (`jpeg` + `use_scene_cache=True`).
+- **OpenTimelineIO Exporter (`otio.py`):** Added standards-compliant `Timeline.1` JSON exporter (`export_otio_timeline`) with Video/Audio tracks, `RationalTime` durations, and `Marker.2` scene markers (zero heavy native dependencies).
+- **CLI & MCP Expansion (`__main__.py`, `server.py`, `__init__.py`):** Added `autopilot`, `export-otio`, `export-srt`, and `publish-youtube` CLI commands and expanded MCP server from 19 to 23 official tools.
+
+## [4.5.0] - 2026-11-29
+### Fixed & Added — Round 5 Live JPEG Encode, Live Incremental Scene Cache & CLI/MCP Speed Flags
+- **JPEG Frame Encode Fix (`browser_render.py`):** Fixed `encode_frames` first-frame existence check and frame counting to use the actual `ext` (`jpg` or `png`), and forwarded `preset` (`ultrafast`/`veryfast`/`fast`/`medium`) across `render_browser_page` and `encode_png_stream_pipe`.
+- **Live Incremental Scene Cache (`flat_reels.py`, `browser_render.py`, `cache.py`):** `use_scene_cache=True` now renders missing scenes as independent time-sliced clips (`start_time`), stores them via `store_scene_cache`, reuses unchanged scene clips directly from cache on repeat/edited renders, and assembles the final MP4 with FFmpeg concat demuxer (`concat_scene_clips`, `-c:v copy`) + `-14 LUFS` audio mux.
+- **CLI & MCP Exposure (`__main__.py`, `server.py`):** Exposed `--workers`, `--capture-format`, `--jpeg-quality`, `--pipe`, `--use-scene-cache`, and `--preset` in both CLI `agentcut render` and MCP `render_video`.
+
+## [4.4.0] - 2026-11-29
+### Added & Fixed — Round 4 Render Speed Leap (CDP + Multi-Worker + Incremental Cache) & Clean Statistic Bars
+- **Smart Director Bars & Icon Priority (`director_browser.py`):** Removed generic "مؤشر N" labels completely; bars now build strictly from homogeneous percentages (`%`/`٪`) with natural Arabic labels for «من X% إلى Y%» transitions («في البداية» / «بعد 6 ساعات»), attached units to `bigstat` quantities (`6 ساعات`), and prioritized specific domain icon keywords (`قهوة` before `شرب`).
+- **Faster CDP Capture & MJPEG Pipe (`browser_render.py`):** Added direct Chrome DevTools Protocol screenshot capture (`capture_frame_cdp` supporting `jpeg` & `png`) and `mjpeg` streaming in `encode_png_stream_pipe` / `encode_frame_stream_pipe`.
+- **Multi-Worker Playwright Pool & Incremental Scene Cache (`browser_render.py`, `cache.py`, `flat_reels.py`):** Added deterministic `split_frame_chunks` + `workers=1..4` parallel frame capture in `capture_frames` / `render_browser_page`, and `plan_incremental_scene_render` connecting `scene_patch` fingerprints with `cache.py`.
+
+## [4.3.0] - 2026-11-29
+### Fixed & Added — Round 3 Cross-Over Transitions, Visual Polish & Full Module Test Coverage
+- **Cross-Over Overlap Transitions (`flat_reels.py`):** Previous scene now stays visible underneath (`.prev-scene`, `z-index: 9`) during the `0.22s` transition while the new scene wipes/fades/slides cleanly over it — eliminating blank frames at every scene boundary (`t = sc.start`). Scene 0 opens full-frame immediately, and `.anim` entrance is tightened to `0.24s` with compact delays (`0 / 0.04 / 0.08`).
+- **Conclusion Title & Statistic Polish (`flat_reels.py`, `director_browser.py`):** Added `h1.title` to `_scene_conclusion`, removed duplicate title copy from `statlabel`, and stripped duplicate numeric tokens from bar labels.
+- **Icon Diversity (`director_browser.py`):** Expanded `_KEYWORD_ICONS` (water, dehydration, flight, ocean, satellite, desert, coffee, battery, globe, science) and enforced strict zero-repeat icon selection across scenes in a video.
+- **Verification Scripts & Full Test Coverage:** Modernized `scripts/verify_editorial_essay.py` and `scripts/verify_real_cinematic.py` (removed dead `agentcut.srt`/`agentcut.render` imports), added unit tests for all 8 previously untested modules (`deepgram_align`, `youtube_publisher`, `tts`, `cache`, `json_tools`, `text_metrics`, `script_polisher`, `skills_registry`), and added a Node runtime test proving zero blank frames at every scene boundary.
+
+## [4.2.0] - 2026-11-29
+### Fixed — Round 2 Visual Polish, Studio Security & Full `/dev/shm` Cleanup
+- **Smart Director & Statistic Craft (`director_browser.py`, `flat_reels.py`):**
+  - Complete, non-truncated scene titles preserving questions; removed duplicate title copy inside card bodies.
+  - Removed hardcoded fake "المستوى الطبيعي / وقت الذروة" bars; bars now render only from real extracted numbers with visible numeric values.
+  - Brisk 3–4 scene pacing for short (~20–40 word) scripts and added `h1.title` to `statistic` scenes.
+- **Caption Balance, Contrast & Safe Zones (`captions.py`, `flat_reels.py`):**
+  - Reduced default chunk cap to 5 words + `text-wrap: balance` to prevent 1-word orphan lines, raised unspoken `.w` opacity from `0.38` to `0.62`, moved `.bg-corner-br` above the caption zone (`bottom: 215px`), and lowered `#progress` (`top: 14px`) clear of social app status bars.
+- **Studio Security & Concurrency (`studio_web.py`):**
+  - Added workspace-root Path Traversal guard (`_safe_resolve_path`) on `/api/render` and `/api/preflight`, enforced 2 MiB `Content-Length` limit (HTTP 413) and strict JSON validation (HTTP 400), upgraded to `ThreadingHTTPServer`, and added non-blocking background render jobs (`202` + `GET /api/render-status/<job_id>`).
+- **Zero `/dev/shm` Temp Leaks (`flat_reels.py`, `preflight.py`):**
+  - `render_flat_reels` now deletes its auto-created `agentcut-browser-render-*` scratch folder in `finally` (even on error), and `doctor_environment` reports the scratch root without creating empty `agentcut-fast-*` directories.
+
+## [4.1.0] - 2026-11-29
+### Fixed — Round 1 Critical Stability & Packaging Fixes
+- **Pipe Deadlock Fix (`browser_render.py`):** Drains FFmpeg `stderr` concurrently on a background thread while streaming PNG frames into `stdin`, redirects unused `stdout` to `DEVNULL`, and terminates/kills orphaned FFmpeg processes on mid-stream errors.
+- **Temporary Directory Cleanup (`browser_render.py`, `flat_reels.py`):** Cleans up auto-created `mkdtemp` / `/dev/shm` scratch directories in `render_browser_page` (including `pipe_mode`) and `render_flat_reels_frame` inside `try ... finally` blocks even on failure.
+- **Deterministic Font Readiness (`browser_render.py`):** Properly awaits `document.fonts.ready` Promise across all 3 capture paths (`capture_frames`, `capture_single_frame`, `render_browser_page`).
+- **Preserved 4.0.0 Tree Fixes:** Restored full `pyproject.toml` (bumped to `4.1.0`), restored `server.main()` for `agentcut-mcp`, and updated `.github/workflows/test.yml` for all current test modules + `doctor`/`preflight`.
+
+## [4.0.0] - 2026-11-29
+### Added — Global Any-Country Cartography, Multi-Platform Social Cards & Character Video Cutaways
+- **Universal Global Cartography (`geo_maps.py`):** Expanded bundled accurate GeoJSON maps to 42 major Arab, MENA, European, American, Asian, and African countries with Arabic/English/ISO-2/ISO-3 resolution (`resolve_country_code`), built-in `WORLD_CITIES` gazetteer (`resolve_city_coords`), and `load_external_geojson` supporting Natural Earth files for all 195 countries on Earth.
+- **Multi-Platform Authentic Social Posts (`social_post`):** Added `platform_style` (`x`, `facebook`, `instagram`, `linkedin`, `telegram`, `official`) with platform-accurate styling, real `avatar_image` & `media_image`, `quoted_post`, and Facebook reactions.
+- **Character / Public Figure Video Cutaways (`person_spotlight` + universal `person_pip`):**
+  - Added scene type #33 `person_spotlight` for short deterministic video clips (`video`, `video_offset`, `clip_duration`) or portraits with broadcast lower-third nameplate, archive badge, quote sweep, and bio fact chips.
+  - Added universal `person_pip` Picture-in-Picture cutaway overlay usable on ANY of the 33 scene types.
+
+## [3.9.0] - 2026-11-29
+### Added — Precision Broadcast Cartography & High-Craft Hybrid Polish
+- Upgraded `geo_maps.py` to true Web Mercator projection (`project_mercator`) with high-vertex coastlines & borders (50+ vertices for Libya + Tunisia, Algeria, Egypt/Sinai/Delta, Italy/Sicily/Sardinia, Malta, Greece/Crete, Turkey, Saudi Arabia, Chad, Niger, Sudan), ocean depth gradient, lat/lon graticule with degree labels, coastline relief shadows, cartographic hatching, compass rose, dynamic `km` scale bar, animated Bezier flow beacons, and live coordinate HUD.
+- Expanded high-craft hybrid media polish across all 32 scene types: hand-drawn SVG annotations (`circle_draw`, `arrow_draw`, `underline_draw`), broadcast `source_ribbon` verification bar, themed parallax atmospheric B-roll backdrops (`geopolitics`, `finance_ticker`, `oil_economy`), and story-style `segmented_progress` bar.
+
+## [3.8.1] - 2026-11-28
+### Fixed — Hybrid Media Visual & Mathematical Audit Fixes
+- Unified `.ed-clip-card` documentary zoom and `tilt_3d` into a single smoothstep-blended transform (eliminated abrupt snap at `0.55s` and transform overwrite).
+- Fixed dark-backdrop Arabic caption readability by styling `.scene.has-backdrop .caption` / `.w` in crisp white while preserving highlighter-bar active ink contrast.
+- Fixed SVG `.map-cam` camera centering math (`dx = 280 - curX * curZ`, `dy = 180 - curY * curZ`) and removed conflicting CSS `transform-origin`.
+- Fixed `evidence_board` SVG `viewBox` (`620x440`), pin-center string coordinates, `direction:ltr` coordinate lock, and card right-edge clamping.
+- Fixed `media_split_wipe` RTL clipping by enforcing `direction:ltr` on the stage and separating left/right copy containers so Arabic text is never sliced off by the wiper.
+- Added callout collision avoidance for nearby pins in `geo_maps.py`.
+- Replaced fixed-% highlight box on synthetic `pdf_highlight_zoom` pages with direct inline `.is-target` line highlighting for pixel-exact alignment.
+
+## [3.8.0] - 2026-11-28
+### Added — Comprehensive Hybrid Media Engine (Batches 1–3: v3.6.0 → v3.8.0)
+- **Batch 1 (Universal Hybrid Compositing Core):**
+  - Universal `backdrop` layer & multi-beat `broll_cuts` cross-cutting now supported on ALL 32 scene types.
+  - `Editorial Look Stack` (`clean_broadcast`, `vox_paper`, `investigative_noir`, `archive_vhs`) with deterministic Focus Rack blur, 3D Perspective Card Tilt (`tilt_3d`), vignette, and frame-seeded grain.
+- **Batch 2 (Full Documentary Evidence Kit — 32 total scene types):**
+  - Added `pdf_highlight_zoom`, `evidence_board`, `media_split_wipe`, and `chat_evidence`.
+- **Batch 3 (GeoJSON Multi-Stop Maps & Smart Media Resolver):**
+  - Added `geo_maps.py` with bundled GeoJSON country polygons, equirectangular `lat/lon` projection, and deterministic multi-stop `camera_path` interpolation.
+  - Added `media_resolver.py` for local asset resolution/embedding, cached PDF-page-to-PNG rasterization (`pypdfium2`/`pdftoppm`), and offline-safe stock media lookup.
+
+## [3.5.0] - 2026-11-28
+### Added — Editorial Hybrid Media Engine
+- New `editorial_media.py` module introducing 5 documentary-grade hybrid media scene templates (expanding AgentCut from 23 to 28 scene types), 100% deterministic under `window.setTime(t)` with zero CSS `@keyframes`, `transition`, or `animation`:
+  - `news_clipping`: Newspaper & official report clipping card with progressive yellow highlighter sweep (`[[...]]` or `highlights` list) and subtle documentary zoom.
+  - `social_post`: Verified official statement / social post card with badge, metrics, and animated quote sweep.
+  - `broll_overlay`: Full-bleed photo or HTML5 `<video>` B-roll layer with deterministic Ken Burns camera motion (`zoom_in`, `zoom_out`, `pan_left`, `pan_right`, `tilt_up`), deterministic video scrubbing (`video.currentTime`), high-contrast editorial scrim, and built-in atmospheric documentary fallback.
+  - `map_spotlight`: Stylized vector regional maps (`libya`, `mena`, `mediterranean`, `world`) with deterministic camera zoom, progressive curved route drawing (`stroke-dashoffset`), and pulsing radar pins.
+  - `document_zoom`: Official document evidence sheet with highlighted focus clause and animated spotlight magnifier callout.
+
+## [3.4.6] - 2026-11-26 — 8 Visual, Timing & Studio Bugfixes
+- Fixed horizontal Arabic caption layout-shift (jitter) in `highlighter_bar` and `karaoke_pill` by pre-allocating transparent borders and padding on `.w`.
+- Replaced hardcoded `32px 32px` SVG `transformOrigin` with CSS `transform-box: fill-box; transform-origin: center` so `320x220` composite illustrations animate around their true center.
+- Cleared `clipPath` once `wipe_rtl`/`iris_reveal` finishes (`tp >= 1`) and smoothstep-blended post-entrance ambient motion over `0.30s` to eliminate frame micro-jumps.
+- Added dynamic `.bigstat-md`/`.bigstat-sm` font scaling for multi-char stats (e.g. `$3B+`) and `direction="ltr" unicode-bidi="isolate"` on SVG chart numbers in `charts.py`.
+- Synchronized `compute_scene_timings` word timings with `j_cut` (`audio_start`) so word highlighting stays locked to mixed speech with zero 120ms drift.
+- Eliminated caption flicker between sentences and at `t === DUR` by keeping each chunk active through the next chunk's start and scene end.
+- Fixed `studio_web.py` preview clipping by adding responsive `stage-shell` scaling (`direction: ltr` + `transform: scale`) and returning resolved `width`/`height`.
 
 ## [3.4.5] - 2026-11-24 — Cycle 5 (Final): Smart Script Director, Preflight Auditor, Mobile Web Studio & Doctor
 - Added `director_browser.py` (`script_to_spec`) converting raw Arabic/mixed text into a varied multi-template `spec.json` with automatic 104-icon domain matching, numeric badge/statistic extraction, and anti-repetition guards.

@@ -276,3 +276,40 @@ def clear_cache(project_dir: str | Path | None = None) -> int:
                 except OSError:
                     pass
     return removed
+
+
+def plan_incremental_scene_render(
+    spec: dict[str, Any],
+    project_dir: str | Path | None = None,
+) -> dict[str, Any]:
+    """Compute per-scene fingerprints (via scene_patch) and check cache hits/misses."""
+    from .scene_patch import compute_scene_fingerprint
+
+    style_ctx = {
+        "palette": spec.get("palette", "cream"),
+        "format": spec.get("format", "vertical"),
+        "look": spec.get("look", "clean_broadcast"),
+        "caption_style": spec.get("caption_style", "word_pop"),
+    }
+    rows: list[dict[str, Any]] = []
+    hits = 0
+    for sc in spec.get("scenes") or []:
+        fp = compute_scene_fingerprint(sc, style_ctx)
+        cache_key = compute_scene_hash({"fp": fp, "id": sc.get("id")})
+        cached_path = lookup_scene_cache(cache_key, project_dir=project_dir)
+        is_hit = cached_path is not None
+        if is_hit:
+            hits += 1
+        rows.append({
+            "scene_id": sc.get("id"),
+            "fingerprint": fp,
+            "cache_key": cache_key,
+            "cached": is_hit,
+            "cached_path": str(cached_path) if cached_path else None,
+        })
+    return {
+        "total": len(rows),
+        "hits": hits,
+        "misses": len(rows) - hits,
+        "scenes": rows,
+    }

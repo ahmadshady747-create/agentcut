@@ -44,7 +44,7 @@ def is_latin_token(token: str) -> bool:
 
 def balance_caption_chunks(
     words: list[dict[str, Any]],
-    max_words_per_chunk: int = 7,
+    max_words_per_chunk: int = 5,
     min_words_per_chunk: int = 2,
 ) -> list[list[dict[str, Any]]]:
     """Group timed words into balanced caption chunks with zero 1-word orphans.
@@ -54,6 +54,11 @@ def balance_caption_chunks(
        more evenly sized chunks (e.g. 9 words -> 5 + 4, never 7 + 2 or 8 + 1).
     3. Merges any 1-word orphan chunk into its neighbor if total words > 1.
     """
+    if not words:
+        return []
+    # Filter out standalone non-spoken separator tokens (e.g. '—', '–', '|', '...')
+    import re as _cap_re
+    words = [w for w in words if _cap_re.search(r"[\w\u0600-\u06FF]", str(w.get("word", "")))]
     if not words:
         return []
 
@@ -110,7 +115,7 @@ def render_caption_html(
     timing: dict[str, Any],
     scene: dict[str, Any] | None = None,
     spec: dict[str, Any] | None = None,
-    max_words_per_chunk: int = 7,
+    max_words_per_chunk: int = 5,
 ) -> str:
     """Build balanced Arabic/mixed-script caption HTML with style & keyword support.
 
@@ -141,7 +146,7 @@ def render_caption_html(
         e = cwords[-1]["end"]
         spans: list[str] = []
         for w in cwords:
-            tok = str(w["word"])
+            tok = re.sub(r"^([وف])(?=[0-9٠-٩])", r"\1 ", str(w["word"]))
             clean = tok.strip(_PUNCT_STRIP)
             extra_attrs = ""
             if clean and (clean in kw_set or tok in kw_set):

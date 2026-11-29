@@ -159,9 +159,9 @@ class TestSmartCaptionsV342(unittest.TestCase):
         self.assertIn('data-latin="1">Deepgram</span>', cap_html)
 
     def test_mcp_and_cli_v342(self):
-        self.assertTrue(agentcut.__version__.startswith("3.4."))
+        self.assertTrue(agentcut.__version__.startswith(("3.", "4.", "5.")))
         ds = server.dispatch_tool("list_design_system", {})
-        self.assertTrue(ds["version"].startswith("3.4."))
+        self.assertTrue(ds["version"].startswith(("3.", "4.", "5.")))
         self.assertGreaterEqual(len(ds["icons"]), 100)
         self.assertGreaterEqual(len(ds["illustrations"]), 6)
         self.assertEqual(len(ds["caption_styles"]), 4)
