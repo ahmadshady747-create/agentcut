@@ -106,6 +106,53 @@ def search_wikimedia_image(query: str, timeout: float = 8.0) -> str | None:
     return None
 
 
+
+_WIKIMEDIA_USER_AGENT = "AgentCut/3.8.0"
+_WIKIMEDIA_DOWNLOAD_TIMEOUT = 15.0
+_WIKIMEDIA_MAX_BYTES = 8 * 1024 * 1024
+_WIKIMEDIA_VALID_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff"})
+
+
+def _download_wikimedia_image(
+    url: str,
+    cache_dir: pathlib.Path,
+    timeout: float = _WIKIMEDIA_DOWNLOAD_TIMEOUT,
+    max_bytes: int = _WIKIMEDIA_MAX_BYTES,
+) -> str | None:
+    """Download a Wikimedia image URL into cache_dir/wikimedia/<sha16>.<ext>.
+
+    Returns the local path string on success, or None if the download fails or
+    exceeds max_bytes (8 MB). Never raises.
+    """
+    try:
+        parsed = urllib.parse.urlparse(url)
+        ext = pathlib.Path(parsed.path).suffix.lower()
+        if ext not in _WIKIMEDIA_VALID_EXTS:
+            ext = ".jpg"
+        wm_dir = cache_dir / "wikimedia"
+        wm_dir.mkdir(parents=True, exist_ok=True)
+        dest = wm_dir / f"{_sha_key([url])}{ext}"
+        if dest.is_file() and dest.stat().st_size > 0:
+            return str(dest)
+
+        req = urllib.request.Request(url, headers={"User-Agent": _WIKIMEDIA_USER_AGENT})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            cl_hdr = resp.headers.get("Content-Length") if getattr(resp, "headers", None) else None
+            if cl_hdr:
+                try:
+                    if int(cl_hdr) > max_bytes:
+                        return None
+                except ValueError:
+                    pass
+            data = resp.read(max_bytes + 1)
+        if not data or len(data) > max_bytes:
+            return None
+        dest.write_bytes(data)
+        return str(dest)
+    except Exception:
+        return None
+
+
 def resolve_spec_media(
     spec: dict,
     base_dir: str = ".",
@@ -154,16 +201,45 @@ def resolve_spec_media(
         # 2. Optional stock media_query (offline-safe)
         mq = sc.get("media_query")
         if isinstance(mq, str) and mq.strip() and not sc.get("image"):
+            q_clean = mq.strip()
             if allow_network:
                 try:
-                    found = search_wikimedia_image(mq.strip())
+                    found = search_wikimedia_image(q_clean)
                     if found:
-                        sc["image"] = found
-                        report["network_queries"].append({"query": mq.strip(), "url": found})
-                except Exception:
-                    report["missing"].append(f"media_query:{mq.strip()}")
+                        cdir = pathlib.Path(cache_dir) if cache_dir else (base / ".agentcut_media_cache")
+                        local_path = _download_wikimedia_image(found, cdir)
+                        if local_path:
+                            sc["image"] = local_path
+                            report["network_queries"].append({
+                                "scene": sc.get("id"),
+                                "query": q_clean,
+                                "url": found,
+                                "local_path": local_path,
+                            })
+                        else:
+                            sc["image"] = found
+                            report["network_queries"].append({
+                                "scene": sc.get("id"),
+                                "query": q_clean,
+                                "url": found,
+                                "download_skipped": True,
+                            })
+                    else:
+                        report["missing"].append(f"media_query:{q_clean}")
+                        report["network_queries"].append({
+                            "scene": sc.get("id"),
+                            "query": q_clean,
+                            "not_found": True,
+                        })
+                except Exception as exc:
+                    report["missing"].append(f"media_query:{q_clean}")
+                    report["network_queries"].append({
+                        "scene": sc.get("id"),
+                        "query": q_clean,
+                        "error": str(exc),
+                    })
             else:
-                report["network_queries"].append({"query": mq.strip(), "skipped_offline": True})
+                report["network_queries"].append({"query": q_clean, "skipped_offline": True})
 
         # 3. Direct image / video / backdrop / broll_cuts
         for key in ("image", "video", "avatar_image", "media_image"):

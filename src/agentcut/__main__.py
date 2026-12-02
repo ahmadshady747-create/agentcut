@@ -380,6 +380,7 @@ def main(argv: list[str] | None = None) -> int:
         publish_kit = False
         ab_hooks = False
         include_square = False
+        wikimedia = False
         language = "auto"
         i = 3
         while i < len(args):
@@ -402,13 +403,14 @@ def main(argv: list[str] | None = None) -> int:
             if fl == "--publish-kit": publish_kit = True; i += 1; continue
             if fl == "--ab-hooks": ab_hooks = True; i += 1; continue
             if fl == "--include-square": include_square = True; i += 1; continue
+            if fl == "--wikimedia": wikimedia = True; i += 1; continue
             if fl == "--language" and i + 1 < len(args): language = args[i + 1]; i += 2; continue
             i += 1
         ok, info = autopilot_produce(
             script_txt, out_mp4, title=title, brand_kit=brand_kit, format_name=fmt,
             voice=voice, strict_tts=strict_tts, tts_provider=tts_provider, tts_rate=tts_rate, audio_dir=audio_dir,
             with_soundscape=with_soundscape, auto_heal=auto_heal, capture_format=cap_fmt,
-            preset=preset, workers=workers, use_scene_cache=use_cache, export_otio=do_otio, publish_kit=publish_kit, ab_hooks=ab_hooks, include_square=include_square, language=language,
+            preset=preset, workers=workers, use_scene_cache=use_cache, export_otio=do_otio, publish_kit=publish_kit, ab_hooks=ab_hooks, include_square=include_square, language=language, wikimedia=wikimedia,
         )
         print(json.dumps(info, indent=2, default=str, ensure_ascii=False))
         return 0 if ok else 1

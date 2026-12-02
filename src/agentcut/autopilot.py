@@ -34,6 +34,7 @@ import copy
 import shutil
 import re
 from .bundle import export_project_bundle
+from .media_resolver import resolve_spec_media
 from .multi_export import render_thumbnail_html, render_thumbnail_png
 from .otio import export_otio_timeline
 from .script_polisher import clean_spoken_text
@@ -814,6 +815,7 @@ def autopilot_produce(
     ab_hooks: bool = False,
     include_square: bool = False,
     language: str = "auto",
+    wikimedia: bool = False,
 ) -> tuple[bool, dict[str, Any]]:
     """Run the full script -> polish -> spec -> optional auto-heal -> TTS/audio-dir -> alignment -> soundscape -> SRT/OTIO -> MP4 pipeline."""
     prov = str(tts_provider or "auto").strip().lower()
@@ -850,6 +852,15 @@ def autopilot_produce(
         narration_pattern="s{index}.mp3",
         language=language,
     )
+
+    wikimedia_report: dict[str, Any] | None = None
+    if wikimedia:
+        spec, wikimedia_report = resolve_spec_media(
+            spec,
+            base_dir=proj_dir,
+            cache_dir=proj_dir,
+            allow_network=True,
+        )
 
     dg_key = deepgram_api_key or os.environ.get("DEEPGRAM_API_KEY") or None
     aligned_scenes = 0
@@ -1255,5 +1266,6 @@ def autopilot_produce(
         "auto_heal": auto_heal_report,
         "soundscape": soundscape_info,
         "audio_loudness_audit": audio_loudness_audit,
+        "wikimedia": wikimedia_report,
         "duration": total,
     }

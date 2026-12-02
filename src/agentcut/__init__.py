@@ -1,6 +1,6 @@
 """AgentCut v5.4.0: complete browser-rendered Arabic & English video engine (FFmpeg strictly for encoding & audio)."""
 
-__version__ = "5.48.0"
+__version__ = "5.49.0"
 
 from .beat_sync import (
     compute_rms_envelope,

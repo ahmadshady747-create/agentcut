@@ -507,6 +507,132 @@ def _split_script_segments(script_text: str, max_scenes: int = 12) -> list[str]:
     return (expanded or [cleaned])[:max_scenes]
 
 
+
+# Scene types that actually render scene["image"] via flat_reels._image_or_icon
+_IMAGE_RENDERING_SCENE_TYPES = frozenset({"intro", "concept", "split"})
+
+_LATIN_WORD_RE = re.compile(r"[A-Za-z][A-Za-z'’-]{1,}")
+_EN_MEDIA_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "from", "that", "this", "these", "those",
+    "into", "onto", "over", "under", "about", "above", "below", "between",
+    "through", "during", "before", "after", "while", "where", "when", "what",
+    "which", "who", "whom", "whose", "why", "how", "are", "was", "were",
+    "been", "being", "have", "has", "had", "does", "did", "will", "would",
+    "could", "should", "may", "might", "must", "can", "not", "but", "yet",
+    "nor", "very", "just", "only", "also", "even", "still", "more", "most",
+    "less", "many", "much", "some", "any", "each", "every", "all", "both",
+    "few", "other", "such", "than", "then", "now", "here", "there", "our",
+    "your", "their", "its", "his", "her", "you", "they", "them", "she",
+    "him", "we", "us", "it", "is", "be", "to", "of", "in", "on", "at", "by",
+    "as", "or", "if", "so", "no", "up", "out", "off", "per", "via", "vs",
+    "mp3", "wav", "http", "https", "www", "com",
+})
+
+_ICON_MEDIA_QUERIES: dict[str, str] = {
+    "book": "books",
+    "camera": "camera",
+    "factory": "factory",
+    "bank": "bank building",
+    "smartphone": "smartphone",
+    "coffee": "coffee",
+    "eye": "human eye",
+    "train": "train railway",
+    "bridge": "bridge architecture",
+    "headphones": "headphones audio",
+    "plane": "airplane flight",
+    "sleep_zzz": "sleeping bedroom",
+    "wifi": "wifi router",
+    "anchor": "ship harbor",
+    "rocket": "space rocket launch",
+    "satellite": "satellite space",
+    "wave": "ocean wave",
+    "moon": "moon night sky",
+    "stomach": "human stomach anatomy",
+    "sun": "sunlight sky",
+    "compass": "compass navigation",
+    "battery": "electric battery",
+    "microscope": "laboratory microscope",
+    "rain": "rain clouds",
+    "wind": "wind storm",
+    "globe": "planet earth",
+    "droplet": "water droplet",
+    "thermometer": "thermometer temperature",
+    "snowflake": "snow winter",
+    "flame": "fire volcano",
+    "brain": "human brain",
+    "neuron": "neuron brain",
+    "heart": "human heart",
+    "vessel": "blood vessels",
+    "muscle": "human muscle",
+    "lungs": "human lungs",
+    "cell": "biological cell microscope",
+    "pill": "medicine pills",
+    "virus": "virus microscope",
+    "code": "computer programming",
+    "terminal": "computer terminal",
+    "cpu": "microprocessor cpu",
+    "robot": "robot technology",
+    "database": "server room data center",
+    "cloud": "clouds sky",
+    "gear": "mechanical gears",
+    "network": "network cables",
+    "coin": "gold coins",
+    "leaf": "green plant leaves",
+    "clock": "antique clock",
+    "hourglass": "hourglass sand",
+    "scroll": "ancient manuscript scroll",
+    "map_pin": "city street",
+    "tree": "green tree forest",
+    "handshake": "business handshake",
+    "bulb": "light bulb",
+    "scale": "balance scale",
+}
+
+
+def _extract_latin_media_query(text: str) -> str | None:
+    """Extract deterministic Latin-script proper nouns / English content words."""
+    seen: set[str] = set()
+    kept: list[str] = []
+    for tok in _LATIN_WORD_RE.findall(str(text or "")):
+        clean = tok.strip("'’-")
+        low = clean.lower()
+        if len(clean) < 2 or low in _EN_MEDIA_STOPWORDS or low in seen:
+            continue
+        seen.add(low)
+        kept.append(clean)
+        if len(kept) >= 3:
+            break
+    return " ".join(kept) if kept else None
+
+
+def _derive_media_query(scene: dict[str, Any]) -> str | None:
+    """Derive a deterministic Wikimedia media_query for image-rendering scenes.
+
+    Priority:
+      (a) keep an explicit media_query if already present;
+      (b) Latin-script proper noun / English words in the scene text;
+      (c) curated icon -> English query table for the scene's resolved icon;
+      (d) None.
+    Never sets media_query when scene already has "image" or does not render
+    scene["image"] via flat_reels._image_or_icon.
+    """
+    existing_img = scene.get("image")
+    if isinstance(existing_img, str) and existing_img.strip():
+        return None
+    if str(scene.get("type") or "") not in _IMAGE_RENDERING_SCENE_TYPES:
+        return None
+    existing_mq = scene.get("media_query")
+    if isinstance(existing_mq, str) and existing_mq.strip():
+        return existing_mq.strip()
+    latin_q = _extract_latin_media_query(str(scene.get("text") or ""))
+    if latin_q:
+        return latin_q
+    icon_name = str(scene.get("icon") or "").strip()
+    if icon_name in _ICON_MEDIA_QUERIES:
+        return _ICON_MEDIA_QUERIES[icon_name]
+    return None
+
+
 def script_to_spec(
     script_text: str,
     title: str = "",
@@ -1090,6 +1216,10 @@ def script_to_spec(
             sub_body = _secondary_body(seg, sc["title"])
             if sub_body:
                 sc["body"] = sub_body
+
+        mq = _derive_media_query(sc)
+        if mq:
+            sc["media_query"] = mq
 
         scenes.append(sc)
 
